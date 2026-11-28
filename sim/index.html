@@ -35,6 +35,11 @@
   .es li { padding: .35em .6em; border-radius: 4px; }
   .es li.on { background: #2563eb; color: #fff; }
   .es .hint { margin-top: auto; font-size: .75em; color: #93a3b8; }
+  .es .who { display: flex; flex-wrap: wrap; gap: .3em 1.4em; justify-content: center; margin: -.4em -.4em 1em;
+             padding: .45em .8em; border-radius: 6px; background: #1e293b; color: var(--phosphor);
+             font-family: "Menlo", "DejaVu Sans Mono", ui-monospace, monospace; font-size: .85em; }
+  .es .who span:last-child { color: #93a3b8; }
+  .screen .over { font-size: .75em; color: var(--muted); margin-bottom: 1.2em; }
   .screen.game { background: #000; }
   .screen.shell { align-items: flex-start; justify-content: flex-end; text-align: left; color: #c9d1d9; }
 
@@ -144,6 +149,7 @@
       <tr><td>Coin</td><td><kbd>Shift</kbd></td></tr>
       <tr><td>Start</td><td><kbd>Enter</kbd></td></tr>
       <tr><td>Coin + Start</td><td>hold <kbd>Shift</kbd>, press <kbd>Enter</kbd></td></tr>
+      <tr><td>Switch player</td><td>hold <kbd>Shift</kbd> (Coin) 2 s on the menu or welcome screen</td></tr>
     </table>
     <button class="reboot" id="reboot" type="button">Power-cycle cabinet</button>
   </aside>
@@ -198,6 +204,7 @@
       l.slice(3).forEach(function (line) { screenEl.append(el('div', 'line', line)); });
     } else if (s.view === 'signin' || s.view === 'welcome') {
       var sc = s.screen;
+      if (s.switching) screenEl.append(el('div', 'over', 'Drawn over EmulationStation, which keeps running'));
       screenEl.append(el('div', 'title', sc.title));
       if (s.view === 'signin') {
         screenEl.append(el('div', 'dots', sc.entered ? new Array(sc.entered + 1).join('* ').trim() : '-'));
@@ -208,6 +215,12 @@
       });
     } else if (s.view === 'menu' || s.view === 'esmenu') {
       screenEl.classList.add('es');
+      if (s.who) {
+        var who = el('div', 'who');
+        who.setAttribute('aria-label', 'Who is playing');
+        s.who.forEach(function (part) { who.append(el('span', null, part)); });
+        screenEl.append(who);
+      }
       var bar = el('div', 'bar');
       bar.append(el('span', null, 'EmulationStation (simulated)'), el('span', null, 'Arcade'));
       screenEl.append(bar);
@@ -265,6 +278,7 @@
     }
     document.getElementById('flag').textContent = s.enforce ? 'on' : 'off';
     document.getElementById('enforced').textContent = s.view === 'shell' ? 'not running'
+      : s.switching ? 'under profiles, switch player over it'
       : s.enforced ? 'under profiles' : 'as before profiles';
     document.getElementById('session').textContent = s.session ? JSON.stringify(s.session) : 'none';
   }

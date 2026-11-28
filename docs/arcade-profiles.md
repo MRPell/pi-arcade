@@ -106,6 +106,28 @@ pressed together with Coin (the Coin + Start exit chord, Coin hotkeys) is ignore
 
 Who is signed in is kept in `/home/pi/.pi-arcade/session.json`.
 
+### Switch player and who is playing (M-7)
+
+- **Switch player:** hold **Coin on its own for 2 seconds** on the
+  EmulationStation menu or the welcome screen. "Switch player: who is
+  playing?" comes up and the next player enters their combo. EmulationStation
+  keeps running underneath; after "Press any button to play" its menu is back
+  where it was. Time already played still counts against whoever played it.
+  Coin held with anything else (Coin + Start, Coin hotkeys) is not a switch,
+  and Coin is not read for switching while a game runs.
+- **Who is playing:** the welcome screen and a bar across the top of the
+  EmulationStation menu name who is signed in and their time left, e.g.
+  `Signed in: Theo | Time left: 40 min (play until 5:00 pm) | Hold Coin: switch player`.
+  The bar is worked out again every 5 seconds and is hidden during games.
+
+On the cabinet both come from `arcade_profiles.hud`, which
+`arcade-session.sh` starts beside an EmulationStation under profiles and stops
+when it quits (never with the flag off). It draws on a VideoCore dispmanx
+layer above EmulationStation with the console font, and grabs the pad while
+the switch screen is up so nothing pressed there reaches EmulationStation.
+EmulationStation sees the Coin press that starts the hold, so its own Coin
+(Select) menu may be open afterwards; Button 2 closes it.
+
 ## High scores
 
 With the flag on, a sign-in screen left alone for 30 seconds (nothing entered)

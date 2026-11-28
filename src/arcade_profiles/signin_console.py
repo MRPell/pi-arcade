@@ -21,16 +21,11 @@ from .signin import SignIn
 from .usage import boot_id, locked
 
 
-def main():
-    watch = ProfilesWatch()
-    watch.current()
-    directory = state_dir()
+def run(pad, decoder, draw, watch, directory, switching=False):
+    """The sign-in screen until a player signs in and presses a button to
+    play, drawn with draw(screen). Shared by the console before EmulationStation
+    and the switch-player screen over it (arcade_profiles.hud)."""
     clear_session(directory)
-
-    pad, decoder = open_pad()
-    if pad is None:
-        print('sign-in: %r not found; is pi-arcade-gpio running?' % PAD_NAME, file=sys.stderr)
-        return 1
 
     def describe(profile):
         profiles = watch.current()
@@ -41,39 +36,55 @@ def main():
             decision = play.check(profiles, profile, wall, ledger, synced)
         return play.status_lines(profiles, decision, wall)
 
-    signin = SignIn(watch.profiles, time.monotonic(), describe)
+    signin = SignIn(watch.current(), time.monotonic(), describe, switching)
     attract = scores.Attract(time.monotonic())
     games = scores.load_games()
     shown = None
+    while not signin.done:
+        now = time.monotonic()
+        was_signed_in = signin.signed_in
+        signin.update_profiles(watch.current(), now)
+        signin.tick(now)
+        if was_signed_in is not None and signin.signed_in is None:
+            clear_session(directory)     # removed by the owner, or Coin held to switch
+        screen = signin.screen()
+        if scores.signin_idle(screen):
+            score_rows = scores.rows(directory, watch.profiles, games)
+            if attract.tick(now, bool(score_rows)):
+                screen = attract.screen(now, score_rows)
+        else:
+            attract.tick(now, False)
+        if screen != shown:
+            draw(screen)
+            shown = screen
+        ready, _, _ = select.select([pad], [], [], 0.2)
+        if not ready:
+            continue
+        for event in pad.read():
+            for name, pressed in decoder.feed(event.type, event.code, event.value):
+                if pressed and attract.input(time.monotonic()):
+                    continue             # woke the screen from the high scores
+                was_signed_in = signin.signed_in
+                signin.feed(name, pressed, time.monotonic())
+                if was_signed_in is None and signin.signed_in is not None:
+                    write_session(directory, signin.signed_in)
+                elif was_signed_in is not None and signin.signed_in is None:
+                    clear_session(directory)
+    return signin.signed_in
+
+
+def main():
+    watch = ProfilesWatch()
+    watch.current()
+    directory = state_dir()
+    clear_session(directory)
+
+    pad, decoder = open_pad()
+    if pad is None:
+        print('sign-in: %r not found; is pi-arcade-gpio running?' % PAD_NAME, file=sys.stderr)
+        return 1
     try:
-        while not signin.done:
-            now = time.monotonic()
-            was_signed_in = signin.signed_in
-            signin.update_profiles(watch.current(), now)
-            if was_signed_in is not None and signin.signed_in is None:
-                clear_session(directory)     # the owner removed this profile
-            signin.tick(now)
-            screen = signin.screen()
-            if scores.signin_idle(screen):
-                score_rows = scores.rows(directory, watch.profiles, games)
-                if attract.tick(now, bool(score_rows)):
-                    screen = attract.screen(now, score_rows)
-            else:
-                attract.tick(now, False)
-            if screen != shown:
-                draw(screen)
-                shown = screen
-            ready, _, _ = select.select([pad], [], [], 0.2)
-            if not ready:
-                continue
-            for event in pad.read():
-                for name, pressed in decoder.feed(event.type, event.code, event.value):
-                    if pressed and attract.input(time.monotonic()):
-                        continue             # woke the screen from the high scores
-                    was_signed_in = signin.signed_in
-                    signin.feed(name, pressed, time.monotonic())
-                    if was_signed_in is None and signin.signed_in is not None:
-                        write_session(directory, signin.signed_in)
+        run(pad, decoder, draw, watch, directory)
     finally:
         clear()
     return 0

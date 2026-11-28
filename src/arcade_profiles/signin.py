@@ -9,7 +9,10 @@ Coin + Start exit chord, and anything still held from leaving
 EmulationStation, from ever counting as part of a combo.
 """
 
+from .switch import CoinHold
+
 ROLE_LABELS = {'owner': 'Owner', 'player': 'Player', 'guest': 'Guest'}
+SWITCH_HINT = 'Hold Coin: switch player'
 
 
 class SignIn:
@@ -17,7 +20,7 @@ class SignIn:
     MESSAGE_SECONDS = 3.0   # how long "not recognised" stays up
     STATUS_SECONDS = 5.0    # how often the welcome screen's time left is worked out again
 
-    def __init__(self, profiles, now, describe=None):
+    def __init__(self, profiles, now, describe=None, switching=False):
         # describe(profile) -> extra welcome lines (time left, or why play is
         # refused), worked out at sign-in, again when the owner changes the
         # profiles, and every STATUS_SECONDS while the welcome screen is up.
@@ -34,6 +37,10 @@ class SignIn:
         self._message_until = 0.0
         self.signed_in = None
         self.done = False
+        # switching: opened by the switch-player action over a running
+        # EmulationStation, rather than before it starts.
+        self.switching = switching
+        self._switch = CoinHold()
 
     def update_profiles(self, profiles, now):
         """The owner changed the profiles from their computer: match against
@@ -73,10 +80,21 @@ class SignIn:
             self._entry = []
         if self._message and now >= self._message_until:
             self._message = None
+        if self._switch.tick(now) and self.signed_in is not None and not self.done:
+            self._sign_out()
         if self.signed_in is not None and now - self._status_at >= self.STATUS_SECONDS:
             self._refresh_status(now)
 
+    def _sign_out(self):
+        """Holding Coin on the welcome screen: someone else is playing."""
+        self.signed_in = None
+        self.switching = True
+        self._status = []
+        self._entry = []
+        self._message = None
+
     def _press(self, name, now):
+        self._switch.feed(name, True, now)
         self._held.add(name)
         self._last_input = now
         if name == 'coin':
@@ -89,6 +107,7 @@ class SignIn:
             self._coin_chorded = True
 
     def _release(self, name, now):
+        self._switch.feed(name, False, now)
         self._held.discard(name)
         if name == 'coin':
             if not self._coin_chorded and self.signed_in is None:
@@ -124,7 +143,7 @@ class SignIn:
                 'view': 'welcome',
                 'title': 'Signed in: %s' % p.name,
                 'lines': ['%s profile' % ROLE_LABELS[p.role]] + self._status
-                         + ['', 'Press any button to play'],
+                         + ['', 'Press any button to play', SWITCH_HINT],
                 'entered': 0,
                 'message': None,
             }
@@ -133,7 +152,7 @@ class SignIn:
                       else 'Visitors: enter the Guest combo')
         return {
             'view': 'signin',
-            'title': 'Who is playing?',
+            'title': 'Switch player: who is playing?' if self.switching else 'Who is playing?',
             'lines': [
                 'Enter your button combo',
                 ' / '.join(p.name for p in self._profiles if p.role != 'guest'),

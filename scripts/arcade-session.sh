@@ -12,7 +12,10 @@
 #
 # EmulationStation started here with the flag on gets ARCADE_PROFILES_ENFORCED=1,
 # which the runcommand hooks (runcommand-onstart.sh, -onend.sh) see before each
-# game: hours and time limits apply only to that EmulationStation.
+# game: hours and time limits apply only to that EmulationStation. Beside it
+# runs arcade_profiles.hud, which shows who is signed in and their time left
+# over the menu, and brings up sign-in over it when Coin is held to switch
+# player; it is stopped when EmulationStation quits.
 
 REPO_DIR="${PI_ARCADE_DIR:-/home/pi/pi-arcade}"
 CABINET_CONFIG="${PI_ARCADE_CABINET_CONFIG:-$REPO_DIR/config/cabinet.json}"
@@ -43,8 +46,12 @@ while true; do
     sleep 3
     enforce_on || { plain_emulationstation "$@"; continue 2; }
   done
+  PYTHONPATH="$REPO_DIR/src" python3 -m arcade_profiles.hud &
+  hud=$!
   ARCADE_PROFILES_ENFORCED=1 emulationstation "$@"
   status=$?
+  kill "$hud" 2>/dev/null
+  wait "$hud" 2>/dev/null
   # Turned off meanwhile: this quit goes to the console, as it would have
   # before profiles.
   enforce_on || exit "$status"

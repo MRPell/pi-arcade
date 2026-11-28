@@ -18,6 +18,11 @@ The stand-in games score points (Button 1: 100, Button 2: 1,000) and, like
 the cabinet's MAME core, save a new top score to their hiscore file in state_dir/hi
 when they exit; the real high-score code (arcade_profiles.scores) reads it
 from there. An idle sign-in screen rotates through the high scores.
+
+Holding Coin for 2 seconds on the EmulationStation menu (or the welcome screen)
+switches player: the sign-in screen comes up over EmulationStation, which keeps
+running underneath, as the cabinet's arcade_profiles.hud does. The menu shows
+who is signed in and their time left, as the cabinet's bar over it does.
 """
 
 import datetime as dt
@@ -29,6 +34,7 @@ from arcade_profiles import play, scores
 from arcade_profiles.session import clear_session, read_session, write_session
 from arcade_profiles.settings import ProfilesWatch, enforce_on
 from arcade_profiles.signin import SignIn
+from arcade_profiles.switch import CoinHold
 from arcade_profiles.usage import Ledger
 
 # Title and the rom whose hiscore save it writes (config/hiscores.json); None keeps no score.
@@ -93,6 +99,7 @@ class CabinetSim:
         self.game_score = 0
         self.held = set()
         self.notice = None
+        self.menu_hold = CoinHold()
         if self.enforce_setting():
             self._start_signin()
         else:
@@ -114,7 +121,7 @@ class CabinetSim:
     def _check(self, profile):
         return play.check(self.profiles, profile, self.clock.wall(), self.ledger, self.clock.synced)
 
-    def _start_signin(self):
+    def _start_signin(self, switching=False):
         if self.ledger is None:
             self.ledger = Ledger(self.state_dir, self.clock.wall())
             self.ledger.recover(self.boot_id)
@@ -124,7 +131,7 @@ class CabinetSim:
 
         def describe(profile):
             return play.status_lines(self.profiles, self._check(profile), wall())
-        self.signin = SignIn(self.profiles, self.clock.mono(), describe)
+        self.signin = SignIn(self.profiles, self.clock.mono(), describe, switching)
         self.attract = scores.Attract(self.clock.mono())
         self.view = 'signin'
 
@@ -140,6 +147,8 @@ class CabinetSim:
             return
         if self.view == 'signin' and pressed:
             self.attract.input(self.clock.mono())
+        if self.view == 'menu':
+            self.menu_hold.feed(name, pressed, self.clock.mono())
         handler = getattr(self, '_on_' + self.view)
         handler(name, pressed)
 
@@ -147,10 +156,10 @@ class CabinetSim:
         mono = self.clock.mono()
         if self.view in ('signin', 'welcome', 'scores'):
             self.signin.update_profiles(self.profiles, mono)
-            if self.view == 'welcome' and self.signin.signed_in is None:
-                clear_session(self.state_dir)      # the owner removed this profile
-                self.view = 'signin'
             self.signin.tick(mono)
+            if self.view == 'welcome' and self.signin.signed_in is None:
+                clear_session(self.state_dir)      # removed by the owner, or Coin held to switch
+                self.view = 'signin'
             if self.view != 'welcome':
                 idle = scores.signin_idle(self.signin.screen()) and bool(self._score_rows())
                 self.view = 'scores' if self.attract.tick(mono, idle) else 'signin'
@@ -161,6 +170,12 @@ class CabinetSim:
                 self._end_game()
         elif self.view in ('refused', 'timeup') and mono >= self.notice['until']:
             self.view = 'menu'
+        elif self.view == 'menu' and self.enforced and self.menu_hold.tick(mono):
+            # Switch player over EmulationStation, which keeps running (the
+            # cabinet's arcade_profiles.hud): sign-in, then back to this menu.
+            self._start_signin(switching=True)
+        if self.view != 'menu':
+            self.menu_hold.reset()
 
     # -- sign-in (the real logic) ---------------------------------------- #
 
@@ -302,7 +317,13 @@ class CabinetSim:
                       'synced': self.clock.synced},
             'usage': play.usage_summary(self.profiles, self.ledger, wall) if self.ledger else None,
             'scores': self._score_rows(),
+            'switching': (self.enforced and self.view in ('signin', 'welcome', 'scores')
+                          and self.signin.switching),
         }
+        if self.enforced and self.view in ('menu', 'esmenu'):
+            profile = self._profile()
+            state['who'] = play.who_bar(self.profiles, profile,
+                                        profile and self._check(profile), wall)
         if self.view in ('signin', 'welcome'):
             state['screen'] = self.signin.screen()
         elif self.view == 'scores':
