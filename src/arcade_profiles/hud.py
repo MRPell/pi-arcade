@@ -1,0 +1,184 @@
+"""Who is playing, and switch player, over a running EmulationStation (M-7).
+
+Started by scripts/arcade-session.sh beside an EmulationStation under profiles
+(arcade-profiles.enforce on) and stopped when it quits; never run otherwise.
+
+    python3 -m arcade_profiles.hud
+
+While no game is running (no runcommand):
+  - a bar across the top of the screen names who is signed in and their time
+    left (play.who_bar), worked out again every few seconds;
+  - holding Coin for 2 seconds (arcade_profiles.switch) brings up the sign-in
+    screen over EmulationStation, which keeps running underneath. The pad is
+    grabbed while it is up, so nothing pressed there reaches EmulationStation.
+During a game nothing is shown and Coin is not read for switching.
+"""
+
+import os
+import select
+import signal
+import sys
+import time
+
+from . import overlay, play
+from .console import PAD_NAME, open_pad, render
+from .session import read_session, state_dir
+from .settings import ProfilesWatch
+from .signin import SignIn
+from .signin_console import run as run_signin
+from .switch import CoinHold
+from .usage import boot_id, locked
+
+BAR_SECONDS = 5.0
+
+
+def game_running():
+    """True while runcommand (a game, or its launch or refusal screen) runs."""
+    for name in os.listdir('/proc'):
+        if not name.isdigit():
+            continue
+        try:
+            with open('/proc/%s/comm' % name) as f:
+                if f.read().strip() == 'runcommand.sh':
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def bar_text(watch, directory):
+    profiles = watch.current()
+    session = read_session(directory)
+    profile = next((p for p in profiles if session and p.id == session['profile']), None)
+    decision = None
+    wall = time.time()
+    if profile is not None:
+        synced = play.network_time_synced()
+        with locked(directory) as ledger:
+            ledger.recover(boot_id())
+            wall = time.time()
+            decision = play.check(profiles, profile, wall, ledger, synced)
+    return '   |   '.join(play.who_bar(profiles, profile, decision, wall))
+
+
+class Screen:
+    """The bar and the full-screen sign-in on the dispmanx layer."""
+
+    def __init__(self):
+        self.font = overlay.load_psf()
+        self.layer = overlay.Layer()
+        w, h = self.layer.screen
+        self.width = w - w % 16
+        self.height = h
+        self.shown = None
+        self._lines = {}
+
+    def bar(self, text):
+        if self.shown == ('bar', text):
+            return
+        cols = self.width // self.font.width
+        margin = (overlay.BAR_BG).to_bytes(2, 'little') * self.width * 8
+        image = overlay.draw_text(self.font, [text.center(cols)], self.width, self.font.height,
+                                  bg=overlay.BAR_BG)
+        self.layer.show(margin + image + margin, 0, 0, self.width, self.font.height + 16)
+        self.shown = ('bar', text)
+
+    def full(self, screen):
+        cols, rows = self.width // self.font.width, self.height // self.font.height
+        if len(self._lines) > 500:
+            self._lines.clear()
+        image = overlay.draw_text(self.font, render(screen, cols, rows), self.width,
+                                  self.height - self.height % self.font.height,
+                                  line_cache=self._lines)
+        self.layer.show(image, 0, 0, self.width, self.height - self.height % self.font.height)
+        self.shown = ('full', None)
+
+    def hide(self):
+        if self.shown is not None:
+            self.layer.hide()
+            self.shown = None
+
+
+def switch_player(pad, decoder, screen, watch, directory):
+    """The sign-in screen over EmulationStation until someone signs in.
+
+    The pad is grabbed only once Coin is let go, and let go only once every
+    button is up again, so EmulationStation sees each press with its release
+    and nothing pressed on the sign-in screen."""
+    screen.full(SignIn(watch.current(), time.monotonic(), switching=True).screen())
+    _wait_released(pad)
+    pad.grab()
+    try:
+        run_signin(pad, decoder, screen.full, watch, directory, switching=True)
+        _wait_released(pad)
+    finally:
+        _drain(pad)
+        pad.ungrab()
+        screen.hide()
+
+
+def _wait_released(pad):
+    while pad.active_keys():
+        time.sleep(0.05)
+
+
+def _drain(pad):
+    try:
+        for _ in pad.read():
+            pass
+    except BlockingIOError:
+        pass
+
+
+def _stop(signum, frame):
+    raise SystemExit(0)
+
+
+def main():
+    # arcade-session.sh stops this with SIGTERM when EmulationStation quits;
+    # end through the finally below so the layer comes off the screen.
+    signal.signal(signal.SIGTERM, _stop)
+    directory = state_dir()
+    watch = ProfilesWatch()
+    pad, decoder = open_pad()
+    if pad is None:
+        print('hud: %r not found; is pi-arcade-gpio running?' % PAD_NAME, file=sys.stderr)
+        return 1
+    try:
+        screen = Screen()
+    except OSError as e:
+        print('hud: cannot draw over EmulationStation: %s' % e, file=sys.stderr)
+        return 1
+    hold = CoinHold()
+    bar_at = 0.0
+    try:
+        while True:
+            now = time.monotonic()
+            if game_running():
+                hold.reset()
+                screen.hide()
+                bar_at = 0.0
+            else:
+                if now - bar_at >= BAR_SECONDS:
+                    screen.bar(bar_text(watch, directory))
+                    bar_at = now
+                if hold.tick(now):
+                    hold.reset()
+                    switch_player(pad, decoder, screen, watch, directory)
+                    bar_at = 0.0
+                    continue
+            ready, _, _ = select.select([pad], [], [], 0.2)
+            if not ready:
+                continue
+            running = game_running()
+            for event in pad.read():
+                for name, pressed in decoder.feed(event.type, event.code, event.value):
+                    if not running:
+                        hold.feed(name, pressed, time.monotonic())
+    finally:
+        screen.layer.close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

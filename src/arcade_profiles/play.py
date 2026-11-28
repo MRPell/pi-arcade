@@ -188,6 +188,19 @@ def status_lines(profiles, decision, wall):
     return [TITLES[decision.reason] + ':'] + reason_lines(_owner_name(profiles), decision, now)
 
 
+def who_bar(profiles, profile, decision, wall):
+    """Who is signed in and their time left, for the bar over the
+    EmulationStation menu (G-8). profile is None when nobody is."""
+    from .signin import SWITCH_HINT
+    if profile is None:
+        return ['Nobody is signed in', SWITCH_HINT]
+    if decision.allowed:
+        status = status_lines(profiles, decision, wall)[0]
+    else:
+        status = TITLES[decision.reason]
+    return ['Signed in: %s' % profile.name, status, SWITCH_HINT]
+
+
 def timeup_screen(profiles, profile, ledger, wall, synced):
     """Shown when a game was stopped because its time ran out."""
     now = dt.datetime.fromtimestamp(wall)
