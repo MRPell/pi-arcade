@@ -15,9 +15,12 @@
 # game: hours and time limits apply only to that EmulationStation. Beside it
 # runs arcade_profiles.hud, which shows who is signed in and their time left
 # over the menu, and brings up sign-in over it when Coin is held to switch
-# player; it is stopped when EmulationStation quits.
+# player; it is stopped when EmulationStation quits. It also shows the high
+# scores and the cabinet guide over EmulationStation's screen saver, which
+# es-screensaver-start.sh and -stop.sh tell it about.
 
 REPO_DIR="${PI_ARCADE_DIR:-/home/pi/pi-arcade}"
+STATE_DIR="${PI_ARCADE_STATE_DIR:-/home/pi/.pi-arcade}"
 CABINET_CONFIG="${PI_ARCADE_CABINET_CONFIG:-$REPO_DIR/config/cabinet.json}"
 CONSOLE_FONT=/usr/share/consolefonts/Lat15-TerminusBold32x16.psf.gz
 
@@ -46,6 +49,8 @@ while true; do
     sleep 3
     enforce_on || { plain_emulationstation "$@"; continue 2; }
   done
+  # A screen saver that was on when the last EmulationStation ended is over.
+  rm -f "$STATE_DIR/screensaver"
   PYTHONPATH="$REPO_DIR/src" python3 -m arcade_profiles.hud &
   hud=$!
   ARCADE_PROFILES_ENFORCED=1 emulationstation "$@"

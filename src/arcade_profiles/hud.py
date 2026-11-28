@@ -11,6 +11,11 @@ While no game is running (no runcommand):
   - holding Coin for 2 seconds (arcade_profiles.switch) brings up the sign-in
     screen over EmulationStation, which keeps running underneath. The pad is
     grabbed while it is up, so nothing pressed there reaches EmulationStation.
+  - while EmulationStation's screen saver is on (STATE_DIR/screensaver, which
+    scripts/es-screensaver-start.sh and -stop.sh make and remove), the high
+    scores and the cabinet guide rotate full screen over it
+    (arcade_profiles.screensaver). Any button ends EmulationStation's screen
+    saver; this one goes at the same press.
 During a game nothing is shown and Coin is not read for switching.
 """
 
@@ -20,7 +25,7 @@ import signal
 import sys
 import time
 
-from . import overlay, play
+from . import guide, overlay, play, scores, screensaver
 from .console import PAD_NAME, open_pad, render
 from .session import read_session, state_dir
 from .settings import ProfilesWatch
@@ -44,6 +49,14 @@ def game_running():
         except OSError:
             continue
     return False
+
+
+def saver_started(directory):
+    """When EmulationStation's screen saver started (the marker's mtime), or None."""
+    try:
+        return os.stat(os.path.join(directory, screensaver.MARKER)).st_mtime
+    except OSError:
+        return None
 
 
 def bar_text(watch, directory):
@@ -92,6 +105,12 @@ class Screen:
                                   line_cache=self._lines)
         self.layer.show(image, 0, 0, self.width, self.height - self.height % self.font.height)
         self.shown = ('full', None)
+
+    def saver(self, page):
+        key = (page['title'], tuple(page['lines']))
+        if self.shown != ('saver', key):
+            self.full(page)
+            self.shown = ('saver', key)
 
     def hide(self):
         if self.shown is not None:
@@ -150,6 +169,9 @@ def main():
         print('hud: cannot draw over EmulationStation: %s' % e, file=sys.stderr)
         return 1
     hold = CoinHold()
+    saver = screensaver.Watch()
+    guide_pages = guide.load_pages()
+    games = scores.load_games()
     bar_at = 0.0
     try:
         while True:
@@ -159,12 +181,18 @@ def main():
                 screen.hide()
                 bar_at = 0.0
             else:
-                if now - bar_at >= BAR_SECONDS:
+                if saver.update(saver_started(directory), now):
+                    rows = scores.rows(directory, watch.current(), games)
+                    screen.saver(screensaver.screen(saver.elapsed(now), rows, guide_pages))
+                elif now - bar_at >= BAR_SECONDS or (screen.shown or ('',))[0] == 'saver':
                     screen.bar(bar_text(watch, directory))
                     bar_at = now
                 if hold.tick(now):
                     hold.reset()
                     switch_player(pad, decoder, screen, watch, directory)
+                    # EmulationStation's screen saver, if on, stays on under
+                    # the pad grab until the next button; ours ends here.
+                    saver.dismiss()
                     bar_at = 0.0
                     continue
             ready, _, _ = select.select([pad], [], [], 0.2)
@@ -173,8 +201,11 @@ def main():
             running = game_running()
             for event in pad.read():
                 for name, pressed in decoder.feed(event.type, event.code, event.value):
-                    if not running:
-                        hold.feed(name, pressed, time.monotonic())
+                    if running:
+                        continue
+                    if pressed and saver.press(event.timestamp()):
+                        continue          # ends the screen saver and does nothing else
+                    hold.feed(name, pressed, time.monotonic())
     finally:
         screen.layer.close()
     return 0

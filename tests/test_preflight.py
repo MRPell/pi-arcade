@@ -42,6 +42,10 @@ class PreflightTest(unittest.TestCase):
             f.write('emulationstation #auto\n')
         for hook in preflight.HOOKS:
             os.symlink(os.path.join(REPO, 'scripts', hook), os.path.join(self.configs, hook))
+        for event, script in preflight.SAVER_SCRIPTS:
+            d = os.path.join(self.configs, 'emulationstation', 'scripts', event)
+            os.makedirs(d)
+            os.symlink(os.path.join(REPO, 'scripts', script), os.path.join(d, 'arcade-profiles.sh'))
 
     def run_checks(self, **kw):
         args = dict(timezone='America/Denver', cabinet_timezone='America/Denver',
@@ -65,7 +69,7 @@ class PreflightTest(unittest.TestCase):
         with open(os.path.join(self.configs, 'autostart.sh'), 'w') as f:
             f.write('emulationstation #auto\n')
         results = self.run_checks()
-        self.assertEqual(self.failing(results), ['autostart', 'game hooks'])
+        self.assertEqual(self.failing(results), ['autostart', 'game hooks', 'screen saver'])
         self.assertIn('make install', results['autostart'][1])
         self.assertIn('make install', results['game hooks'][1])
 

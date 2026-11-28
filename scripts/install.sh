@@ -253,6 +253,25 @@ for hook in runcommand-onstart.sh runcommand-onend.sh; do
   fi
 done
 
+# The screen saver with the high scores and the cabinet guide:
+# EmulationStation runs these as its screen saver starts and stops. They do
+# nothing unless EmulationStation was started by arcade-session.sh with the
+# flag on, so with it off the screen saver dims the screen as before.
+ES_SCRIPTS="/opt/retropie/configs/all/emulationstation/scripts"
+for event in start stop; do
+  saver_dir="$ES_SCRIPTS/screensaver-$event"
+  saver_dst="$saver_dir/arcade-profiles.sh"
+  if [[ -e "$saver_dst" && ! -L "$saver_dst" ]]; then
+    log "WARNING: $saver_dst already exists; screen saver high scores not hooked in"
+  else
+    log "Linking the screen saver $event script for arcade profiles"
+    mkdir -p "$saver_dir"
+    ln -sfn "$REPO_DIR/scripts/es-screensaver-$event.sh" "$saver_dst"
+    chown -h pi:pi "$saver_dst"
+    chown pi:pi "$ES_SCRIPTS" "$saver_dir"
+  fi
+done
+
 # ------------------------------------------------------------------ #
 # 8. Done
 # ------------------------------------------------------------------ #
