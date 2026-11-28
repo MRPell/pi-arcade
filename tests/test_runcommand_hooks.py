@@ -113,7 +113,10 @@ class SessionEnvTest(unittest.TestCase):
         os.mkdir(bindir)
         write_exe(os.path.join(bindir, 'emulationstation'),
                   '#!/bin/sh\necho "enforced=$ARCADE_PROFILES_ENFORCED" >> "%s"\n' % calls)
+        # Its own state dir: on a cabinet whose owner has turned the flag on,
+        # the default one would start a real sign-in that waits on the pad.
         env = dict(os.environ, PATH=bindir + os.pathsep + os.environ['PATH'], PI_ARCADE_DIR=REPO,
+                   PI_ARCADE_STATE_DIR=os.path.join(tmp, 'state'),
                    PI_ARCADE_CABINET_CONFIG=os.path.join(REPO, 'config', 'cabinet.json'))
         env.pop('ARCADE_PROFILES_ENFORCED', None)
         subprocess.run(['bash', SESSION], env=env, timeout=20)
