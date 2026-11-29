@@ -21,6 +21,8 @@ from .settings import REPO_DIR, enforce_on, load_raw_profiles, check_profiles
 OK, FAIL, INFO = 'ok', 'FAIL', 'info'
 CONFIGS_DIR = '/opt/retropie/configs/all'
 HOOKS = ('runcommand-onstart.sh', 'runcommand-onend.sh')
+SAVER_SCRIPTS = (('screensaver-start', 'es-screensaver-start.sh'),
+                 ('screensaver-stop', 'es-screensaver-stop.sh'))
 CONSOLE_FONT = '/usr/share/consolefonts/Lat15-TerminusBold32x16.psf.gz'
 
 
@@ -47,6 +49,19 @@ def _hooks(configs_dir, repo_dir):
         return FAIL, ('%s not linked to %s/scripts; run make install (a hook of your own '
                       'there must be moved aside first)' % (', '.join(wrong), repo_dir))
     return OK, 'runcommand checks every game before and after it runs'
+
+
+def _saver(configs_dir, repo_dir):
+    wrong = []
+    for event, script in SAVER_SCRIPTS:
+        path = os.path.join(configs_dir, 'emulationstation', 'scripts', event, 'arcade-profiles.sh')
+        target = os.path.join(repo_dir, 'scripts', script)
+        if not (os.path.islink(path) and os.path.realpath(path) == os.path.realpath(target)):
+            wrong.append(event)
+    if wrong:
+        return FAIL, ('EmulationStation %s script not linked to %s/scripts, so its screen saver '
+                      'only dims; run make install' % (', '.join(wrong), repo_dir))
+    return OK, 'the screen saver shows the high scores and the cabinet guide'
 
 
 def _controls(pad_names):
@@ -109,6 +124,7 @@ def checks(timezone, cabinet_timezone, synced, pad_names, configs_dir, repo_dir,
     results = [
         ('autostart', _autostart(configs_dir)),
         ('game hooks', _hooks(configs_dir, repo_dir)),
+        ('screen saver', _saver(configs_dir, repo_dir)),
         ('controls', _controls(pad_names)),
         ('sign-in font', _font(font)),
         ('clock', _clock(synced)),

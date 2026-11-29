@@ -6,8 +6,9 @@ play hours and while it has time left. It ships dark: nothing changes until the
 `arcade-profiles.enforce` flag is on.
 
 Built: sign-in (M-1), hours and time limits (M-2), the admin on the owner's
-computer (M-3), the high-score screen with score owners (M-4), and the launch
-checks for turning it on at the real cabinet (M-5, see Launch below).
+computer (M-3), the high-score screen with score owners (M-4), the launch
+checks for turning it on at the real cabinet (M-5, see Launch below), quick
+switch and who is playing (M-7), and the screen saver with scores and guide (M-8).
 
 ## The flag
 
@@ -155,6 +156,46 @@ Who holds what is kept in `/home/pi/.pi-arcade/scores.json`.
 Not yet checked on the cabinet: that a game stopped because time ran out still
 saves its table.
 
+## Screen saver with scores and guide (M-8)
+
+With the flag on, EmulationStation's screen saver shows the high scores and
+the cabinet guide instead of only dimming the screen. Start it from the home
+page (the system carousel) with **Coin** ("launch screensaver"); it also
+comes on by itself when EmulationStation has been idle for its screen saver
+time (5 minutes on the cabinet).
+
+- It rotates: every high score, 5 seconds each, naming the profile that holds
+  it ("Held by Theo", or "Held by no profile"); then one page of the cabinet
+  guide for 10 seconds; then the scores again and the next guide page. With no
+  high scores yet it shows only the guide.
+- The guide pages are read from `docs/cabinet-guide/guide.html`, the same file
+  the printed guide comes from, one page per card: each "What should I play?"
+  list (a long one takes two pages), the controls and Coin hotkeys, and each
+  system's game moves. The paper score board is left out; the screen saver
+  shows the real scores. Edit the guide and `make deploy`; the next screen
+  saver shows the change.
+- **Any button** returns to the menu, and that press does nothing else.
+- Holding Coin on the home page still switches player (M-7): the Coin press
+  launches the screen saver and, held for 2 seconds, sign-in comes up over it.
+  On the cabinet EmulationStation's own (dimmed) screen saver is then still on
+  under the menu until the next button; the simulator goes straight back to
+  the home page.
+- **Flag off**: nothing changes; the screen saver dims the screen as before.
+
+On the cabinet: EmulationStation runs `scripts/es-screensaver-start.sh` and
+`es-screensaver-stop.sh` (linked by `make install` into
+`/opt/retropie/configs/all/emulationstation/scripts/screensaver-start/` and
+`screensaver-stop/`, as `arcade-profiles.sh`) when its screen saver starts and
+stops. Unless EmulationStation was started under profiles they exit at once;
+under profiles they create and remove `/home/pi/.pi-arcade/screensaver`, and
+`arcade_profiles.hud` draws the rotation full screen over EmulationStation
+while that file is there, with the console font, as it draws the bar.
+`make preflight` checks both are linked ("screen saver").
+
+Not yet checked on the cabinet: the event scripts firing on the real
+EmulationStation (RetroPie's stable build from December 2021 has them) and
+the rotation drawn over its screen saver.
+
 ## Admin, from the owner's computer
 
 ```bash
@@ -220,7 +261,7 @@ the flag is off; step 4 is the switch.
 3. `make preflight`: changes nothing; checks the cabinet is ready and says what
    to fix. Each line is `ok`, `FAIL` with what to do, or `info`:
    - **cabinet / deployed**: reachable over SSH, and running this checkout.
-   - **autostart / game hooks**: what `make install` sets up.
+   - **autostart / game hooks / screen saver**: what `make install` sets up.
    - **controls**: the panel's pad is there, so players can sign in.
    - **sign-in font**: the large console font for reading from across the room.
    - **clock**: set from the network (until it is, only the owner can play).
@@ -263,6 +304,11 @@ sync off and on, and shows each profile's time used and left. It starts at the
 real time with a fresh, empty play record each run. Setting the clock earlier
 than a game already played makes the clock untrusted (only the owner plays),
 as on the cabinet; **Clear play record and power-cycle** starts over.
+
+Screen saver: Button 2 on the game list goes back to the home page, and Coin
+there launches the screen saver. Flag on (`make sim`) it rotates the high
+scores and the guide pages; flag off (`make sim-flag-off`) it dims the home
+page. Any button returns.
 
 The stand-in games score points (Button 1: 100, Button 2: 1,000) for Pac-Man,
 Galaga, Donkey Kong and Space Invaders, up to the most each game's save holds

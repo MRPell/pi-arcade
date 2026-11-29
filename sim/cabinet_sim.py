@@ -23,6 +23,12 @@ Holding Coin for 2 seconds on the EmulationStation menu (or the welcome screen)
 switches player: the sign-in screen comes up over EmulationStation, which keeps
 running underneath, as the cabinet's arcade_profiles.hud does. The menu shows
 who is signed in and their time left, as the cabinet's bar over it does.
+
+Button 2 on the game list goes back to EmulationStation's home page, where
+Coin launches its screen saver ("launch screensaver"). With the flag on it
+shows the high scores and the cabinet guide, as the cabinet's
+arcade_profiles.hud draws over EmulationStation's; off, it dims the screen as
+before. Any button returns to the home page, and does nothing else.
 """
 
 import datetime as dt
@@ -30,7 +36,7 @@ import os
 import time
 import uuid
 
-from arcade_profiles import play, scores
+from arcade_profiles import guide, play, scores, screensaver
 from arcade_profiles.session import clear_session, read_session, write_session
 from arcade_profiles.settings import ProfilesWatch, enforce_on
 from arcade_profiles.signin import SignIn
@@ -42,6 +48,10 @@ GAMES = [('Galaga', 'galaga'), ('Pac-Man', 'pacman'), ('Donkey Kong', 'dkong'),
          ('Space Invaders', 'invaders'), ('Super Mario Bros.', None)]
 POINTS = {'1': 100, '2': 1000}
 ES_MENU = ['Quit EmulationStation', 'Close menu']
+# Where holding Coin switches player: EmulationStation's pages, and its
+# screen saver launched by the Coin press that starts the hold.
+ES_PAGES = ('menu', 'home', 'saver')
+SYSTEMS = ['Arcade']
 GAME_LOG = 8
 # A button pressed in the game as it is stopped must not also dismiss the screen.
 DISMISS_GRACE = 1.5
@@ -79,6 +89,7 @@ class CabinetSim:
         self._watch = ProfilesWatch(state_dir)
         self.hi_dir = os.path.join(state_dir, 'hi')
         self.games = scores.load_games()
+        self.guide_pages = guide.load_pages()
         self.ledger = None
         self.boot()
 
@@ -100,6 +111,8 @@ class CabinetSim:
         self.held = set()
         self.notice = None
         self.menu_hold = CoinHold()
+        self.es_view = 'menu'          # the EmulationStation page to come back to
+        self.saver_since = None
         if self.enforce_setting():
             self._start_signin()
         else:
@@ -126,6 +139,8 @@ class CabinetSim:
             self.ledger = Ledger(self.state_dir, self.clock.wall())
             self.ledger.recover(self.boot_id)
         self.enforced = True
+        if not switching:
+            self.es_view = 'menu'          # a new EmulationStation
         clear_session(self.state_dir)
         wall = self.clock.wall
 
@@ -145,9 +160,15 @@ class CabinetSim:
             if pressed and self.attract.input(self.clock.mono()):
                 self.view = 'signin'         # woke from the high scores; the press does nothing else
             return
+        if self.view in ('saver', 'dim'):
+            if pressed:
+                self.view = self.es_view     # EmulationStation's screen saver ends; nothing else
+            else:
+                self.menu_hold.feed(name, pressed, self.clock.mono())
+            return
         if self.view == 'signin' and pressed:
             self.attract.input(self.clock.mono())
-        if self.view == 'menu':
+        if self.view in ('menu', 'home'):
             self.menu_hold.feed(name, pressed, self.clock.mono())
         handler = getattr(self, '_on_' + self.view)
         handler(name, pressed)
@@ -170,11 +191,11 @@ class CabinetSim:
                 self._end_game()
         elif self.view in ('refused', 'timeup') and mono >= self.notice['until']:
             self.view = 'menu'
-        elif self.view == 'menu' and self.enforced and self.menu_hold.tick(mono):
+        elif self.view in ES_PAGES and self.enforced and self.menu_hold.tick(mono):
             # Switch player over EmulationStation, which keeps running (the
             # cabinet's arcade_profiles.hud): sign-in, then back to this menu.
             self._start_signin(switching=True)
-        if self.view != 'menu':
+        if self.view not in ES_PAGES:
             self.menu_hold.reset()
 
     # -- sign-in (the real logic) ---------------------------------------- #
@@ -188,7 +209,7 @@ class CabinetSim:
     def _on_welcome(self, name, pressed):
         self.signin.feed(name, pressed, self.clock.mono())
         if self.signin.done:
-            self.view = 'menu'
+            self.view = self.es_view
 
     # -- EmulationStation stand-in --------------------------------------- #
 
@@ -200,6 +221,23 @@ class CabinetSim:
             self.cursor = (self.cursor + step) % len(GAMES)
         elif name == '1':
             self._launch(*GAMES[self.cursor])
+        elif name == '2':
+            self.view = self.es_view = 'home'
+        elif name == 'start':
+            self.menu_cursor = 0
+            self.view = 'esmenu'
+
+    def _on_home(self, name, pressed):
+        """EmulationStation's home page (its system view)."""
+        if not pressed:
+            return
+        if name == '1':
+            self.view = self.es_view = 'menu'
+        elif name == 'coin':
+            # "launch screensaver". Under profiles es-screensaver-start.sh
+            # runs and the cabinet's hud draws the high scores and the guide.
+            self.saver_since = self.clock.mono()
+            self.view = 'saver' if self.enforced else 'dim'
         elif name == 'start':
             self.menu_cursor = 0
             self.view = 'esmenu'
@@ -282,7 +320,7 @@ class CabinetSim:
             step = -1 if name == 'up' else 1
             self.menu_cursor = (self.menu_cursor + step) % len(ES_MENU)
         elif name == '2' or (name == '1' and ES_MENU[self.menu_cursor] == 'Close menu'):
-            self.view = 'menu'
+            self.view = self.es_view
         elif name == '1':
             self._quit_emulationstation()
 
@@ -320,7 +358,7 @@ class CabinetSim:
             'switching': (self.enforced and self.view in ('signin', 'welcome', 'scores')
                           and self.signin.switching),
         }
-        if self.enforced and self.view in ('menu', 'esmenu'):
+        if self.enforced and self.view in ('menu', 'esmenu', 'home'):
             profile = self._profile()
             state['who'] = play.who_bar(self.profiles, profile,
                                         profile and self._check(profile), wall)
@@ -330,8 +368,13 @@ class CabinetSim:
             state['screen'] = self.attract.screen(self.clock.mono(), self._score_rows())
         elif self.view in ('refused', 'timeup'):
             state['screen'] = {k: self.notice[k] for k in ('view', 'title', 'lines')}
+        elif self.view == 'saver':
+            state['screen'] = screensaver.screen(self.clock.mono() - self.saver_since,
+                                                 self._score_rows(), self.guide_pages)
         elif self.view == 'menu':
             state['menu'] = {'games': [title for title, _ in GAMES], 'cursor': self.cursor}
+        elif self.view in ('home', 'dim'):
+            state['home'] = {'systems': SYSTEMS, 'cursor': 0}
         elif self.view == 'esmenu':
             state['esmenu'] = {'items': ES_MENU, 'cursor': self.menu_cursor}
         elif self.view == 'game':

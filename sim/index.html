@@ -82,6 +82,14 @@
   .screen.scores .game-title { font-size: 1.3em; font-weight: 700; }
   .screen.scores .score { font-size: 2.4em; font-weight: 700; letter-spacing: .06em; margin: .15em 0; }
   .screen.scores .holder { color: var(--warn); font-size: 1.15em; margin-bottom: .6em; }
+  .es .systems { flex: 1; display: flex; align-items: center; justify-content: center; }
+  .es .system { font-size: 2.2em; font-weight: 800; letter-spacing: .08em; padding: .4em 1.2em;
+                border-radius: 10px; background: #1e293b; text-transform: uppercase; }
+  .screen.dim > * { opacity: .25; }
+  .screen.guide { justify-content: flex-start; font-size: clamp(9px, 1.35vw, 14px); padding: 3%; }
+  .screen.guide .title { font-size: 1.3em; color: var(--accent); margin-bottom: .4em; }
+  .screen.guide .heading { font-size: 1.25em; font-weight: 700; margin-bottom: .4em; }
+  .screen.guide pre { margin: 0; font: inherit; white-space: pre; text-align: left; line-height: 1.3; }
 </style>
 </head>
 <body>
@@ -142,6 +150,7 @@
     <h2>High scores (scores.json)</h2>
     <table id="scores"><tr><td>?</td></tr></table>
     <p>The stand-in games save a new top score when they exit, as MAME does; the cabinet credits it to whoever was signed in. Leave the sign-in screen for 30 s to see the high scores rotate.</p>
+    <p>Screen saver: Button 2 on the game list goes to the home page; Coin there launches it. With the flag on it shows the high scores, then a page of the cabinet guide, and round again; any button returns. Flag off, it dims the screen as before.</p>
     <h2>Keyboard</h2>
     <table>
       <tr><td>Joystick</td><td><kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&rarr;</kbd> <kbd>&darr;</kbd></td></tr>
@@ -150,6 +159,7 @@
       <tr><td>Start</td><td><kbd>Enter</kbd></td></tr>
       <tr><td>Coin + Start</td><td>hold <kbd>Shift</kbd>, press <kbd>Enter</kbd></td></tr>
       <tr><td>Switch player</td><td>hold <kbd>Shift</kbd> (Coin) 2 s on the menu or welcome screen</td></tr>
+      <tr><td>Screen saver</td><td><kbd>2</kbd> to the home page, then <kbd>Shift</kbd> (Coin)</td></tr>
     </table>
     <button class="reboot" id="reboot" type="button">Power-cycle cabinet</button>
   </aside>
@@ -202,6 +212,38 @@
       screenEl.append(el('div', 'title', s.screen.title), el('div', 'game-title', l[0]),
                       el('div', 'score', l[1]), el('div', 'holder', l[2]));
       l.slice(3).forEach(function (line) { screenEl.append(el('div', 'line', line)); });
+    } else if (s.view === 'saver' && s.screen.kind === 'guide') {
+      screenEl.classList.add('guide');
+      var gl = s.screen.lines;
+      screenEl.append(el('div', 'title', s.screen.title), el('div', 'heading', gl[0]),
+                      el('pre', null, gl.slice(2, -3).join('\n')));
+      gl.slice(-2).forEach(function (line) { screenEl.append(el('div', 'line', line)); });
+    } else if (s.view === 'saver') {
+      screenEl.classList.add('scores');
+      var sl = s.screen.lines;
+      screenEl.append(el('div', 'title', s.screen.title));
+      if (s.screen.kind === 'score') {
+        screenEl.append(el('div', 'game-title', sl[0]), el('div', 'score', sl[1]),
+                        el('div', 'holder', sl[2]));
+        sl = sl.slice(3);
+      }
+      sl.forEach(function (line) { screenEl.append(el('div', 'line', line)); });
+    } else if (s.view === 'home' || s.view === 'dim') {
+      screenEl.classList.add('es');
+      if (s.view === 'dim') screenEl.classList.add('dim');
+      if (s.who) {
+        var whoH = el('div', 'who');
+        whoH.setAttribute('aria-label', 'Who is playing');
+        s.who.forEach(function (part) { whoH.append(el('span', null, part)); });
+        screenEl.append(whoH);
+      }
+      var barH = el('div', 'bar');
+      barH.append(el('span', null, 'EmulationStation (simulated)'), el('span', null, 'Home'));
+      screenEl.append(barH);
+      var sys = el('div', 'systems');
+      s.home.systems.forEach(function (name) { sys.append(el('div', 'system', name)); });
+      screenEl.append(sys);
+      screenEl.append(el('div', 'hint', 'Button 1: open   Coin: launch screensaver   Start: menu'));
     } else if (s.view === 'signin' || s.view === 'welcome') {
       var sc = s.screen;
       if (s.switching) screenEl.append(el('div', 'over', 'Drawn over EmulationStation, which keeps running'));
@@ -231,7 +273,7 @@
       list.forEach(function (name, i) { ul.append(el('li', i === cur ? 'on' : '', name)); });
       screenEl.append(ul);
       screenEl.append(el('div', 'hint', s.view === 'menu'
-        ? 'Joystick: choose   Button 1: play   Start: menu'
+        ? 'Joystick: choose   Button 1: play   Button 2: back   Start: menu'
         : 'Joystick: choose   Button 1: select   Button 2: back'));
     } else if (s.view === 'game') {
       screenEl.classList.add('game');
@@ -278,6 +320,8 @@
     }
     document.getElementById('flag').textContent = s.enforce ? 'on' : 'off';
     document.getElementById('enforced').textContent = s.view === 'shell' ? 'not running'
+      : s.view === 'saver' ? 'under profiles, screen saver drawn over it'
+      : s.view === 'dim' ? 'screen saver on (dims the screen)'
       : s.switching ? 'under profiles, switch player over it'
       : s.enforced ? 'under profiles' : 'as before profiles';
     document.getElementById('session').textContent = s.session ? JSON.stringify(s.session) : 'none';
