@@ -138,10 +138,16 @@ class _Alpha(ctypes.Structure):
 
 
 class Layer:
-    """One rectangle of the screen drawn above everything else."""
+    """One rectangle of the screen drawn above everything else.
 
-    def __init__(self, lib='/opt/vc/lib/libbcm_host.so'):
-        self._bcm = ctypes.CDLL(lib)
+    A new picture replaces the old one in a single dispmanx update, so the
+    screen never shows a frame without the layer in between (F-6): taking the
+    old element off in one update and putting the new one on in the next
+    left EmulationStation showing through for a frame at every redraw, which
+    on the cabinet was the switch screen flashing as it came up and went away."""
+
+    def __init__(self, lib='/opt/vc/lib/libbcm_host.so', bcm=None):
+        self._bcm = bcm or ctypes.CDLL(lib)
         self._bcm.bcm_host_init()
         w, h = ctypes.c_uint32(), ctypes.c_uint32()
         if self._bcm.graphics_get_display_size(0, ctypes.byref(w), ctypes.byref(h)) < 0:
@@ -152,25 +158,36 @@ class Layer:
             raise OSError('dispmanx display did not open')
         self._element = None
         self._resource = None
+        self._rect = None
 
     def show(self, image, x, y, width, height):
         """Show an RGB565 image (width a multiple of 16) at x, y; replaces what was shown."""
-        self.hide()
         handle = ctypes.c_uint32()
-        self._resource = self._bcm.vc_dispmanx_resource_create(
+        resource = self._bcm.vc_dispmanx_resource_create(
             VC_IMAGE_RGB565, width, height, ctypes.byref(handle))
         rect = _Rect(0, 0, width, height)
         buf = ctypes.create_string_buffer(image, len(image))
-        self._bcm.vc_dispmanx_resource_write_data(self._resource, VC_IMAGE_RGB565, width * 2,
+        self._bcm.vc_dispmanx_resource_write_data(resource, VC_IMAGE_RGB565, width * 2,
                                                   buf, ctypes.byref(rect))
-        dst = _Rect(x, y, width, height)
-        src = _Rect(0, 0, width << 16, height << 16)
-        alpha = _Alpha(DISPMANX_FLAGS_ALPHA_FIXED_ALL_PIXELS, 255, 0)
+        old_element, old_resource = self._element, self._resource
         update = self._bcm.vc_dispmanx_update_start(0)
-        self._element = self._bcm.vc_dispmanx_element_add(
-            update, self._display, LAYER, ctypes.byref(dst), self._resource, ctypes.byref(src),
-            0, ctypes.byref(alpha), None, 0)
+        if old_element and self._rect == (x, y, width, height):
+            # Same place and size: swap the picture under the element.
+            self._bcm.vc_dispmanx_element_change_source(update, old_element, resource)
+        else:
+            dst = _Rect(x, y, width, height)
+            src = _Rect(0, 0, width << 16, height << 16)
+            alpha = _Alpha(DISPMANX_FLAGS_ALPHA_FIXED_ALL_PIXELS, 255, 0)
+            self._element = self._bcm.vc_dispmanx_element_add(
+                update, self._display, LAYER, ctypes.byref(dst), resource, ctypes.byref(src),
+                0, ctypes.byref(alpha), None, 0)
+            if old_element:
+                self._bcm.vc_dispmanx_element_remove(update, old_element)
         self._bcm.vc_dispmanx_update_submit_sync(update)
+        if old_resource:
+            self._bcm.vc_dispmanx_resource_delete(old_resource)
+        self._resource = resource
+        self._rect = (x, y, width, height)
 
     def hide(self):
         if self._element:
@@ -181,6 +198,7 @@ class Layer:
         if self._resource:
             self._bcm.vc_dispmanx_resource_delete(self._resource)
             self._resource = None
+        self._rect = None
 
     def close(self):
         self.hide()
