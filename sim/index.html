@@ -150,6 +150,9 @@
     <h2>High scores (scores.json)</h2>
     <table id="scores"><tr><td>?</td></tr></table>
     <p>The stand-in games save a new top score when they exit, as MAME does; the cabinet credits it to whoever was signed in. Leave the sign-in screen for 30 s to see the high scores rotate.</p>
+    <h2>Saved games</h2>
+    <table id="saves"><tr><td>?</td></tr></table>
+    <p>Pokemon Emerald keeps an in-game save (.srm, Button 5) and a save state (.state, Coin + 6; Coin + 3 loads it). The owner's, and every save with the flag off, sit beside the ROM in <kbd>roms/gba</kbd>, as on the cabinet before profiles; every other profile's in <kbd>saves/&lt;profile&gt;/gba</kbd>.</p>
     <p>Screen saver: Button 2 on the game list goes to the home page; Coin there launches it. With the flag on it shows the high scores, then a page of the cabinet guide, and round again; any button returns. Flag off, it dims the screen as before.</p>
     <h2>Keyboard</h2>
     <table>
@@ -284,6 +287,12 @@
         screenEl.append(el('div', 'line strong', 'Score: ' + s.game.score.toLocaleString('en-US')));
         screenEl.append(el('div', 'line', 'Button 1: +100   Button 2: +1,000'));
       }
+      if (s.game.saves) {
+        screenEl.append(el('div', 'line strong', 'Badges: ' + s.game.saves.badges));
+        screenEl.append(el('div', 'msg', s.game.saves.message));
+        screenEl.append(el('div', 'line', 'Button 1: win a badge   Button 5: save in game'));
+        screenEl.append(el('div', 'line', 'Coin + 6: save state   Coin + 3: load state'));
+      }
     } else if (s.view === 'shell') {
       screenEl.classList.add('shell');
       screenEl.append(el('div', null, 'EmulationStation exited.'));
@@ -316,6 +325,17 @@
         tr.append(el('td', null, r.title),
                   el('td', null, r.score.toLocaleString('en-US') + ', ' + (r.holder_name || 'no profile')));
         board.append(tr);
+      });
+    }
+    var savesEl = document.getElementById('saves');
+    savesEl.replaceChildren();
+    if (!s.saves.length) {
+      var r2 = el('tr'); r2.append(el('td', null, 'None yet')); savesEl.append(r2);
+    } else {
+      s.saves.forEach(function (f) {
+        var tr = el('tr');
+        tr.append(el('td', null, f.path), el('td', null, f.badges == null ? '?' : f.badges + ' badges'));
+        savesEl.append(tr);
       });
     }
     document.getElementById('flag').textContent = s.enforce ? 'on' : 'off';

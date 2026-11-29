@@ -20,7 +20,7 @@ from .settings import REPO_DIR, enforce_on, load_raw_profiles, check_profiles
 
 OK, FAIL, INFO = 'ok', 'FAIL', 'info'
 CONFIGS_DIR = '/opt/retropie/configs/all'
-HOOKS = ('runcommand-onstart.sh', 'runcommand-onend.sh')
+HOOKS = ('runcommand-onstart.sh', 'runcommand-onlaunch.sh', 'runcommand-onend.sh')
 SAVER_SCRIPTS = (('screensaver-start', 'es-screensaver-start.sh'),
                  ('screensaver-stop', 'es-screensaver-stop.sh'))
 CONSOLE_FONT = '/usr/share/consolefonts/Lat15-TerminusBold32x16.psf.gz'
@@ -48,7 +48,7 @@ def _hooks(configs_dir, repo_dir):
     if wrong:
         return FAIL, ('%s not linked to %s/scripts; run make install (a hook of your own '
                       'there must be moved aside first)' % (', '.join(wrong), repo_dir))
-    return OK, 'runcommand checks every game before and after it runs'
+    return OK, 'runcommand checks every game before and after it runs, and gives it the profile\'s saves'
 
 
 def _saver(configs_dir, repo_dir):

@@ -13,7 +13,9 @@ The cabinet's settings (the flag and the profiles) live in --state-dir, as on
 the Pi. Each start of the simulator writes them fresh from --cabinet and
 --profiles and forgets every play; from then on the admin (make admin-sim)
 changes them there, and a power-cycle keeps them. The stand-in games' hiscore
-saves (hi/) and the high-score holders (scores.json) live there too.
+saves (hi/), the high-score holders (scores.json) and the saved games
+(roms/ beside the ROMs, the owner's; saves/<profile>/, everyone else's) live
+there too.
 POST /api/clock   simulator only: {"set": "YYYY-MM-DDTHH:MM"} sets the wall
                   clock, {"advance": seconds} lets time pass, {"synced": bool}
                   says whether network time has set the clock
@@ -121,9 +123,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def fresh_cabinet(state_dir, cabinet_config, profiles_path):
     """The simulated cabinet's disk at the start of a run: the given flag and
-    profiles as its settings, no one signed in, no play recorded and no high
-    scores."""
-    for name in ('usage.json', 'session.json', 'scores.json', 'hi'):
+    profiles as its settings, no one signed in, no play recorded, no high
+    scores and no saved games."""
+    for name in ('usage.json', 'session.json', 'scores.json', 'hi', 'roms', 'saves'):
         path = os.path.join(state_dir, name)
         if os.path.isdir(path):
             shutil.rmtree(path)
