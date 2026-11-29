@@ -9,7 +9,9 @@ never undoes the owner's changes. Nothing at the cabinet writes them.
 
     python3 -m arcade_profiles.settings show
         Print {"enforce": bool, "profiles": {...}, "from_admin": bool,
-        "scores": [{"game", "title", "score", "holder", "holder_name"}]} as JSON.
+        "scores": [{"game", "title", "score", "holder", "holder_name"}]} as JSON,
+        and while enforce is on "usage": how much each profile played each
+        game (arcade_profiles.usage.report).
     python3 -m arcade_profiles.settings write < CHANGE_JSON
         CHANGE_JSON is any of {"enforce": bool}, {"profiles": {...}} and
         {"scores": {"<game>": "<profile id>" or null}} (who holds a high
@@ -78,12 +80,16 @@ def check_profiles(raw):
 
 
 def show(directory=None, default=None):
-    from . import scores
+    from . import scores, usage
     directory = directory or state_dir()
-    return {'enforce': enforce_on(directory, default),
-            'profiles': load_raw_profiles(directory),
-            'from_admin': any(os.path.exists(os.path.join(directory, n)) for n in (CABINET, PROFILES)),
-            'scores': scores.rows(directory, load_profiles(directory))}
+    profiles = load_profiles(directory)
+    out = {'enforce': enforce_on(directory, default),
+           'profiles': load_raw_profiles(directory),
+           'from_admin': any(os.path.exists(os.path.join(directory, n)) for n in (CABINET, PROFILES)),
+           'scores': scores.rows(directory, profiles)}
+    if out['enforce']:
+        out['usage'] = usage.report(usage.read(directory), profiles)
+    return out
 
 
 def _write_json(path, data):

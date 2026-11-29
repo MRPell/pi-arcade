@@ -87,6 +87,11 @@
   table.scores td { padding: 8px 10px 8px 0; border-top: 1px solid var(--line); }
   table.scores td.num { font-variant-numeric: tabular-nums; font-weight: 600; }
   #score-note:not(:empty) { margin-top: 10px; }
+  table.usage tr.who td { font-weight: 600; border-top: 2px solid var(--line); padding-top: 12px; }
+  table.usage tr.game td:first-child { padding-left: 1.4em; }
+  table.usage tr.total td { font-weight: 700; border-top: 2px solid var(--muted); }
+  table.usage td.num, table.usage th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.usage td.unknown { color: var(--muted); font-style: italic; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -131,6 +136,22 @@
         with a saved high score is played with enforcement on.</p>
       <div id="score-note" role="status" aria-live="polite"></div>
     </div>
+
+    <div id="usage-section" hidden>
+      <h2>Usage</h2>
+      <p class="muted small">How many times each profile played each game on the cabinet, and for how long,
+        <span id="usage-since"></span>. A game running now counts its time so far. Plays recorded before
+        games were named show as Unknown game.</p>
+      <div class="card">
+        <table class="scores usage"><thead><tr><th>Profile and game</th><th class="num">Plays</th>
+          <th class="num">Time</th></tr></thead><tbody id="usage-profiles"></tbody></table>
+      </div>
+      <div class="card">
+        <table class="scores usage"><thead><tr><th>Game, all profiles</th><th class="num">Plays</th>
+          <th class="num">Time</th></tr></thead><tbody id="usage-games"></tbody></table>
+        <p class="muted small" id="no-usage" hidden>No games played under profiles yet.</p>
+      </div>
+    </div>
   </section>
 </div>
 
@@ -156,6 +177,7 @@
   var saved = null;   // the cabinet's profiles file as last read or saved
   var scores = [];    // the cabinet's high scores and who holds each
   var scoreNote = null;
+  var usage = null;   // how much each profile played each game; only while enforcement is on
   var draft = null;   // the owner's edits, same shape
   var enforce = null;
   var busy = false;
@@ -187,6 +209,7 @@
     enforce = state.enforce;
     saved = state.profiles;
     scores = state.scores || [];
+    usage = state.usage || null;
     if (!keepDraft) draft = copy(saved);
     $('load-error').hidden = true;
     $('main').hidden = false;
@@ -376,6 +399,46 @@
     if (scoreNote) n.append(el('div', { class: scoreNote.kind === 'err' ? 'msg-err' : 'msg-ok', text: scoreNote.text }));
   }
 
+  // As the cabinet words it (arcade_profiles.play.minutes_text).
+  function minutesText(seconds) {
+    if (!seconds) return '0 min';
+    if (seconds < 60) return 'under 1 min';
+    var m = Math.floor((seconds + 30) / 60);
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min';
+  }
+  function playsText(n) { return n + (n === 1 ? ' play' : ' plays'); }
+  function usageRow(cls, label, plays, seconds, labelCls) {
+    return el('tr', { class: cls }, [el('td', { class: labelCls || false, text: label }),
+      el('td', { class: 'num', text: playsText(plays) }), el('td', { class: 'num', text: minutesText(seconds) })]);
+  }
+  function gameRows(games) {
+    return games.map(function (g) {
+      return usageRow('game', g.title, g.plays, g.seconds, g.game ? null : 'unknown');
+    });
+  }
+
+  function renderUsage() {
+    $('usage-section').hidden = !usage;
+    if (!usage) return;
+    $('usage-since').textContent = usage.since
+      ? 'since ' + new Date(usage.since * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+      : 'since profiles went on';
+    var body = $('usage-profiles');
+    body.replaceChildren();
+    usage.profiles.forEach(function (p) {
+      body.append(el('tr', { class: 'who', 'data-profile': p.id }, [
+        el('td', { text: p.name + (p.removed ? ' (removed)' : '') }),
+        el('td', { class: 'num', text: playsText(p.plays) }), el('td', { class: 'num', text: minutesText(p.seconds) })]));
+      gameRows(p.games).forEach(function (r) { r.dataset.profile = p.id; body.append(r); });
+    });
+    body.append(usageRow('total', 'All profiles', usage.total.plays, usage.total.seconds));
+    var games = $('usage-games');
+    games.replaceChildren();
+    gameRows(usage.games).forEach(function (r) { games.append(r); });
+    games.parentNode.hidden = !usage.games.length;
+    $('no-usage').hidden = usage.games.length > 0;
+  }
+
   function renderBar() {
     var status = $('status');
     status.replaceChildren();
@@ -409,6 +472,7 @@
       }
     }
     renderScores();
+    renderUsage();
     renderBar();
   }
 
