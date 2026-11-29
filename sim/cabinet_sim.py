@@ -29,6 +29,12 @@ Coin launches its screen saver ("launch screensaver"). With the flag on it
 shows the high scores and the cabinet guide, as the cabinet's
 arcade_profiles.hud draws over EmulationStation's; off, it dims the screen as
 before. Any button returns to the home page, and does nothing else.
+
+A signed-in player who leaves EmulationStation (with no game running) or the
+welcome screen for 3 minutes with no button pressed is signed out and the
+sign-in screen shows, over EmulationStation as for switch player
+(arcade_profiles.idle). A game, however long, never counts. The clock panel's
++1 min lets the 3 minutes pass at once.
 """
 
 import datetime as dt
@@ -37,6 +43,7 @@ import time
 import uuid
 
 from arcade_profiles import guide, play, scores, screensaver
+from arcade_profiles.idle import Idle
 from arcade_profiles.session import clear_session, read_session, write_session
 from arcade_profiles.settings import ProfilesWatch, enforce_on
 from arcade_profiles.signin import SignIn
@@ -51,6 +58,9 @@ ES_MENU = ['Quit EmulationStation', 'Close menu']
 # Where holding Coin switches player: EmulationStation's pages, and its
 # screen saver launched by the Coin press that starts the hold.
 ES_PAGES = ('menu', 'home', 'saver')
+# Where a signed-in player left alone is signed out (idle sign-out, M-10):
+# EmulationStation with no game running, as the cabinet's hud counts it.
+IDLE_PAGES = ES_PAGES + ('esmenu',)
 SYSTEMS = ['Arcade']
 GAME_LOG = 8
 # A button pressed in the game as it is stopped must not also dismiss the screen.
@@ -111,6 +121,7 @@ class CabinetSim:
         self.held = set()
         self.notice = None
         self.menu_hold = CoinHold()
+        self.idle = Idle(self.clock.mono())
         self.es_view = 'menu'          # the EmulationStation page to come back to
         self.saver_since = None
         if self.enforce_setting():
@@ -134,12 +145,14 @@ class CabinetSim:
     def _check(self, profile):
         return play.check(self.profiles, profile, self.clock.wall(), self.ledger, self.clock.synced)
 
-    def _start_signin(self, switching=False):
+    def _start_signin(self, switching=False, over_es=False):
+        """Sign-in: before a new EmulationStation, or over the running one
+        (over_es) when Coin is held to switch player or the menu was left idle."""
         if self.ledger is None:
             self.ledger = Ledger(self.state_dir, self.clock.wall())
             self.ledger.recover(self.boot_id)
         self.enforced = True
-        if not switching:
+        if not (switching or over_es):
             self.es_view = 'menu'          # a new EmulationStation
         clear_session(self.state_dir)
         wall = self.clock.wall
@@ -156,6 +169,7 @@ class CabinetSim:
         else:
             self.held.discard(name)
         self.tick()
+        self.idle.touch(self.clock.mono())
         if self.view == 'scores':
             if pressed and self.attract.input(self.clock.mono()):
                 self.view = 'signin'         # woke from the high scores; the press does nothing else
@@ -175,6 +189,8 @@ class CabinetSim:
 
     def tick(self):
         mono = self.clock.mono()
+        if self.view not in IDLE_PAGES or self.held:
+            self.idle.touch(mono)          # a game, a cabinet screen, or a button held
         if self.view in ('signin', 'welcome', 'scores'):
             self.signin.update_profiles(self.profiles, mono)
             self.signin.tick(mono)
@@ -195,6 +211,10 @@ class CabinetSim:
             # Switch player over EmulationStation, which keeps running (the
             # cabinet's arcade_profiles.hud): sign-in, then back to this menu.
             self._start_signin(switching=True)
+        elif (self.view in IDLE_PAGES and self.enforced and self.idle.due(mono)
+              and read_session(self.state_dir) is not None):
+            # Idle sign-out over EmulationStation, as the cabinet's hud does.
+            self._start_signin(over_es=True)
         if self.view not in ES_PAGES:
             self.menu_hold.reset()
 

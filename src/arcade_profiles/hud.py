@@ -11,6 +11,10 @@ While no game is running (no runcommand):
   - holding Coin for 2 seconds (arcade_profiles.switch) brings up the sign-in
     screen over EmulationStation, which keeps running underneath. The pad is
     grabbed while it is up, so nothing pressed there reaches EmulationStation.
+  - a signed-in player who leaves the menu with no button pressed for 3
+    minutes (arcade_profiles.idle) is signed out: the sign-in screen comes
+    up over EmulationStation, as for switch player. A game, however long,
+    never counts, and the count starts again when it ends.
   - while EmulationStation's screen saver is on (STATE_DIR/screensaver, which
     scripts/es-screensaver-start.sh and -stop.sh make and remove), the high
     scores and the cabinet guide rotate full screen over it
@@ -26,6 +30,7 @@ import sys
 import time
 
 from . import guide, overlay, play, scores, screensaver
+from .idle import Idle
 from .console import PAD_NAME, open_pad, render
 from .session import read_session, state_dir
 from .settings import ProfilesWatch
@@ -118,17 +123,18 @@ class Screen:
             self.shown = None
 
 
-def switch_player(pad, decoder, screen, watch, directory):
-    """The sign-in screen over EmulationStation until someone signs in.
+def switch_player(pad, decoder, screen, watch, directory, switching=True):
+    """The sign-in screen over EmulationStation until someone signs in:
+    switching for switch player, not for an idle sign-out.
 
     The pad is grabbed only once Coin is let go, and let go only once every
     button is up again, so EmulationStation sees each press with its release
     and nothing pressed on the sign-in screen."""
-    screen.full(SignIn(watch.current(), time.monotonic(), switching=True).screen())
+    screen.full(SignIn(watch.current(), time.monotonic(), switching=switching).screen())
     _wait_released(pad)
     pad.grab()
     try:
-        run_signin(pad, decoder, screen.full, watch, directory, switching=True)
+        run_signin(pad, decoder, screen.full, watch, directory, switching=switching)
         _wait_released(pad)
     finally:
         _drain(pad)
@@ -173,10 +179,12 @@ def main():
     guide_pages = guide.load_pages()
     games = scores.load_games()
     bar_at = 0.0
+    idle = Idle(time.monotonic())
     try:
         while True:
             now = time.monotonic()
             if game_running():
+                idle.touch(now)
                 hold.reset()
                 screen.hide()
                 bar_at = 0.0
@@ -190,9 +198,16 @@ def main():
                 if hold.tick(now):
                     hold.reset()
                     switch_player(pad, decoder, screen, watch, directory)
+                    idle.touch(time.monotonic())
                     # EmulationStation's screen saver, if on, stays on under
                     # the pad grab until the next button; ours ends here.
                     saver.dismiss()
+                    bar_at = 0.0
+                    continue
+                if idle.due(now) and not pad.active_keys() and read_session(directory):
+                    switch_player(pad, decoder, screen, watch, directory, switching=False)
+                    saver.dismiss()
+                    idle.touch(time.monotonic())
                     bar_at = 0.0
                     continue
             ready, _, _ = select.select([pad], [], [], 0.2)
@@ -203,6 +218,7 @@ def main():
                 for name, pressed in decoder.feed(event.type, event.code, event.value):
                     if running:
                         continue
+                    idle.touch(time.monotonic())
                     if pressed and saver.press(event.timestamp()):
                         continue          # ends the screen saver and does nothing else
                     hold.feed(name, pressed, time.monotonic())

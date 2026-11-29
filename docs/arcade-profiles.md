@@ -8,7 +8,8 @@ play hours and while it has time left. It ships dark: nothing changes until the
 Built: sign-in (M-1), hours and time limits (M-2), the admin on the owner's
 computer (M-3), the high-score screen with score owners (M-4), the launch
 checks for turning it on at the real cabinet (M-5, see Launch below), quick
-switch and who is playing (M-7), and the screen saver with scores and guide (M-8).
+switch and who is playing (M-7), the screen saver with scores and guide (M-8),
+the usage view in the admin (M-9), and idle sign-out (M-10).
 
 ## The flag
 
@@ -128,6 +129,19 @@ layer above EmulationStation with the console font, and grabs the pad while
 the switch screen is up so nothing pressed there reaches EmulationStation.
 EmulationStation sees the Coin press that starts the hold, so its own Coin
 (Select) menu may be open afterwards; Button 2 closes it.
+
+### Idle sign-out (M-10)
+
+A signed-in player who leaves EmulationStation (game list, home page, its
+Start menu or the screen saver) with no game running and no button pressed for
+**3 minutes** is signed out, and the sign-in screen ("Who is playing?") comes up
+over EmulationStation, as for switch player; after the next player signs in,
+the menu is back where it was. Any button pressed or let go inside the 3
+minutes starts the count again. A running game is never signed out, however
+long nothing is pressed, and the count starts again when it ends. The welcome
+screen ("Press any button to play") left alone for 3 minutes goes back to
+sign-in the same way. With the flag off nothing signs out. On the cabinet it
+is `arcade_profiles.hud` again (`arcade_profiles.idle` holds the 3 minutes).
 
 ## High scores
 
@@ -315,6 +329,10 @@ Screen saver: Button 2 on the game list goes back to the home page, and Coin
 there launches the screen saver. Flag on (`make sim`) it rotates the high
 scores and the guide pages; flag off (`make sim-flag-off`) it dims the home
 page. Any button returns.
+
+Idle sign-out: sign in, then press **+1 min** three times in the side panel
+(those clicks are not cabinet input); the sign-in screen comes up. A button in
+between starts the 3 minutes again; in a game nothing signs out.
 
 The stand-in games score points (Button 1: 100, Button 2: 1,000) for Pac-Man,
 Galaga, Donkey Kong and Space Invaders, up to the most each game's save holds

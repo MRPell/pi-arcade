@@ -282,8 +282,10 @@ class ProfilesFromComputerTest(AdminTest):
         self.assertNotIn('Time left', text)
 
     def test_welcome_screen_follows_the_play_hours_ending(self):
-        self.assertIn('play until 5:00 pm', self.sign_in('theo'))   # hours 3-8 pm, 1 h left
-        self.clock.advance(4.5 * 3600)                               # 8:30 pm, hours over
+        self.clock.set_wall(FRI_4PM.timestamp() + 3.97 * 3600)       # 7:58 pm
+        self.assertIn('play until 8:00 pm', self.sign_in('theo'))   # hours 3-8 pm
+        # Hours over at 8:00 pm, inside the welcome screen's 3 idle minutes.
+        self.clock.advance(150)
         text = self.text()
         self.assertEqual(self.sim.view, 'welcome')
         self.assertNotIn('Time left', text)
