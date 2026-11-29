@@ -1,8 +1,9 @@
 """Games under a profile's rules on the cabinet: runcommand's start and end hooks.
 
-    python3 -m arcade_profiles.gate_console start RUNCOMMAND_PID
+    python3 -m arcade_profiles.gate_console start RUNCOMMAND_PID [SYSTEM ROM_PATH]
         Before a game: note any high score set while profiles were off, then
-        exit 0 to let it start (and count it), or show why it is refused and
+        exit 0 to let it start (and count it under its game, from
+        runcommand's system and rom), or show why it is refused and
         exit 1 (runcommand-onstart.sh then ends runcommand).
     python3 -m arcade_profiles.gate_console end
         After a game: stop counting, credit a new high score to the profile
@@ -24,14 +25,14 @@ from . import play, scores
 from .console import REPO_DIR, show_until_button
 from .session import read_session, state_dir
 from .settings import ProfilesWatch, load_profiles
-from .usage import boot_id, locked
+from .usage import boot_id, game_of, locked
 
 HEARTBEAT_SECONDS = 15.0
 DISMISS_GRACE = 1.5
 KILL_WAIT_SECONDS = 5.0
 
 
-def start(runcommand_pid):
+def start(runcommand_pid, system=None, rom_path=None):
     profiles = load_profiles()
     directory = state_dir()
     scores.sync(directory, None, time.time())
@@ -48,8 +49,9 @@ def start(runcommand_pid):
         decision = play.check(profiles, profile, wall, ledger, synced)
         if decision.allowed:
             mono = time.monotonic()
+            game, title = game_of(system, rom_path)
             ledger.start(profile.id, wall, mono, play.play_seconds(decision, wall), boot_id(),
-                         runcommand=runcommand_pid)
+                         game=game, title=title, runcommand=runcommand_pid)
     if not decision.allowed:
         show_until_button(play.refusal_screen(profiles, decision, wall),
                           play.DISMISS_SECONDS, DISMISS_GRACE)
@@ -149,8 +151,8 @@ def end():
 
 
 def main(argv):
-    if len(argv) == 2 and argv[0] == 'start':
-        return start(int(argv[1]))
+    if len(argv) in (2, 4) and argv[0] == 'start':
+        return start(int(argv[1]), *argv[2:])
     if len(argv) == 2 and argv[0] == 'guard':
         return guard(float(argv[1]))
     if argv == ['end']:

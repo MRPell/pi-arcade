@@ -263,7 +263,9 @@ class CabinetSim:
                 self._notice(play.refusal_screen(self.profiles, decision, wall))
                 return
             self.ledger.start(profile.id, wall, self.clock.mono(),
-                              play.play_seconds(decision, wall), self.boot_id)
+                              play.play_seconds(decision, wall), self.boot_id,
+                              game='arcade/%s' % (rom or title.lower().rstrip('.').replace(' ', '-')),
+                              title=title)
         self.game = title
         self.game_rom = rom
         self.game_log = []

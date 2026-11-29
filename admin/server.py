@@ -1,7 +1,8 @@
 """Arcade profiles admin, run on the owner's computer (make admin).
 
 Changes the cabinet's profiles (names, combos, hours, time limits) and who
-holds each high score, and turns arcade-profiles.enforce on and off. It talks to the cabinet over SSH, running
+holds each high score, shows how much each profile played each game (while
+enforcement is on), and turns arcade-profiles.enforce on and off. It talks to the cabinet over SSH, running
 `python3 -m arcade_profiles.settings` there, so only a computer holding the
 cabinet's SSH key can change anything, and it listens on 127.0.0.1 only.
 `--sim-dir` points it at the simulator's cabinet instead (make admin-sim).
@@ -11,7 +12,8 @@ Usage (from the repo root):
     python3 -m admin.server --sim-dir .sim-cabinet [--port 21010]
 
 GET  /               the admin page
-GET  /api/cabinet    {"target", "enforce", "profiles", "from_admin", "scores"} as the cabinet has them
+GET  /api/cabinet    {"target", "enforce", "profiles", "from_admin", "scores"} as the cabinet has them,
+                     and "usage" (plays per profile and game) while enforcement is on
 POST /api/profiles   {"profiles": {...}}: checked here, then written to the cabinet
 POST /api/enforce    {"enforce": true|false}
 POST /api/scores     {"game": "<rom>", "holder": "<profile id>" or null}: who holds that high score

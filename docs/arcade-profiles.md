@@ -215,6 +215,12 @@ The admin page shows what the cabinet has and changes it:
   profile (or No profile) and it saves to the cabinet at once; the high-score
   screen shows it on its next turn. **Reload from cabinet** picks up scores set
   since the page was opened.
+- **Usage** (only while enforcement is on): how many times each profile played
+  each game and for how long, per profile with its total, then every game
+  across all profiles. Each game is recorded under the system and ROM
+  runcommand starts, named from EmulationStation's gamelist, else
+  `config/hiscores.json`, else the ROM's file name. Plays recorded before games
+  were named show as Unknown game. Read only; the cabinet shows no such view.
 
 It reaches the cabinet over SSH (the computer needs passwordless SSH to the
 Pi) and runs `python3 -m arcade_profiles.settings` there, which checks the
