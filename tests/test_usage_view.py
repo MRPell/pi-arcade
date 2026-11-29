@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -138,6 +139,12 @@ class GameOfTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
+        # game_of also reads ~/.emulationstation/gamelists; on the cabinet
+        # (make test-pi) that is the owner's real one, which names galaga.zip
+        # "Galaga (Namco rev. B)". Keep the tests off it.
+        home = mock.patch.dict(os.environ, {'HOME': self.tmp})
+        home.start()
+        self.addCleanup(home.stop)
 
     def test_a_mame_rom_with_a_known_score_is_named_from_hiscores(self):
         self.assertEqual(usage.game_of('mame-libretro', '/home/pi/RetroPie/roms/mame-libretro/galaga.zip'),
