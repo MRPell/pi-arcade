@@ -288,7 +288,8 @@ class SimSavesTest(unittest.TestCase):
         self.chord('coin', 'start')
         self.switch_player()                        # Matt signs out
         self.sign_in('theo')
-        self.assertEqual(self.start_pokemon(), {'badges': 0, 'message': 'New game: no save'})
+        self.assertEqual(self.start_pokemon(), {'badges': 0, 'message': 'New game: no save',
+                                               'unit': 'badges', 'in_game': True})
         self.chord('coin', '3')
         self.assertEqual(self.sim.state()['game']['saves']['message'], 'No save state')
         self.tap('1')

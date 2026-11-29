@@ -42,17 +42,29 @@ from .usage import boot_id, locked
 BAR_SECONDS = 5.0
 
 
-def game_running():
-    """True while runcommand (a game, or its launch or refusal screen) runs."""
-    for name in os.listdir('/proc'):
+RUNCOMMAND = 'runcommand.sh'
+SHELLS = ('bash', 'sh')
+
+
+def game_running(proc='/proc'):
+    """True while runcommand (a game, or its launch or refusal screen) runs.
+
+    RetroPie's runcommand.sh starts with #!/usr/bin/env bash, so its process
+    name (/proc/PID/comm) is "bash", not runcommand.sh; it is found by its
+    command line instead: bash with runcommand.sh as the script it runs. A
+    shell that only mentions runcommand.sh in a command (bash -c "...") is not
+    a game."""
+    for name in os.listdir(proc):
         if not name.isdigit():
             continue
         try:
-            with open('/proc/%s/comm' % name) as f:
-                if f.read().strip() == 'runcommand.sh':
-                    return True
+            with open(os.path.join(proc, name, 'cmdline'), 'rb') as f:
+                argv = [a.decode('utf-8', 'replace') for a in f.read().split(b'\0')]
         except OSError:
             continue
+        names = [os.path.basename(a) for a in argv[:2]]
+        if names[:1] == [RUNCOMMAND] or (names[0] in SHELLS and names[1:] == [RUNCOMMAND]):
+            return True
     return False
 
 
@@ -82,9 +94,9 @@ def bar_text(watch, directory):
 class Screen:
     """The bar and the full-screen sign-in on the dispmanx layer."""
 
-    def __init__(self):
-        self.font = overlay.load_psf()
-        self.layer = overlay.Layer()
+    def __init__(self, layer=None, font=None):
+        self.font = font or overlay.load_psf()
+        self.layer = layer or overlay.Layer()
         w, h = self.layer.screen
         self.width = w - w % 16
         self.height = h
@@ -103,13 +115,18 @@ class Screen:
 
     def full(self, screen):
         cols, rows = self.width // self.font.width, self.height // self.font.height
+        lines = render(screen, cols, rows)
+        # The switch screen is drawn once by switch_player and again by the
+        # sign-in loop as it starts; the same picture is not drawn twice.
+        if self.shown == ('full', tuple(lines)):
+            return
         if len(self._lines) > 500:
             self._lines.clear()
-        image = overlay.draw_text(self.font, render(screen, cols, rows), self.width,
+        image = overlay.draw_text(self.font, lines, self.width,
                                   self.height - self.height % self.font.height,
                                   line_cache=self._lines)
         self.layer.show(image, 0, 0, self.width, self.height - self.height % self.font.height)
-        self.shown = ('full', None)
+        self.shown = ('full', tuple(lines))
 
     def saver(self, page):
         key = (page['title'], tuple(page['lines']))
