@@ -239,13 +239,14 @@ if [[ -f "$AUTOSTART" ]] && ! grep -q 'arcade-session.sh' "$AUTOSTART"; then
   fi
 fi
 
-# Hours and time limits: runcommand runs these before and after every game.
-# They do nothing unless EmulationStation was started by arcade-session.sh
-# with the flag on. Linked, so make deploy updates them.
-for hook in runcommand-onstart.sh runcommand-onend.sh; do
+# Hours and time limits, and saves per profile: runcommand runs these before
+# every game, just before its emulator starts, and after it. They do nothing
+# unless EmulationStation was started by arcade-session.sh with the flag on.
+# Linked, so make deploy updates them.
+for hook in runcommand-onstart.sh runcommand-onlaunch.sh runcommand-onend.sh; do
   hook_dst="/opt/retropie/configs/all/$hook"
   if [[ -e "$hook_dst" && ! -L "$hook_dst" ]]; then
-    log "WARNING: $hook_dst already exists; hours and time limits not hooked in"
+    log "WARNING: $hook_dst already exists; hours and time limits or saves per profile not hooked in"
   else
     log "Linking $hook for arcade profiles"
     ln -sfn "$REPO_DIR/scripts/$hook" "$hook_dst"

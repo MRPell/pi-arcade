@@ -9,7 +9,8 @@ Built: sign-in (M-1), hours and time limits (M-2), the admin on the owner's
 computer (M-3), the high-score screen with score owners (M-4), the launch
 checks for turning it on at the real cabinet (M-5, see Launch below), quick
 switch and who is playing (M-7), the screen saver with scores and guide (M-8),
-the usage view in the admin (M-9), and idle sign-out (M-10).
+the usage view in the admin (M-9), idle sign-out (M-10), and saves per
+profile (M-11).
 
 ## The flag
 
@@ -143,6 +144,61 @@ screen ("Press any button to play") left alone for 3 minutes goes back to
 sign-in the same way. With the flag off nothing signs out. On the cabinet it
 is `arcade_profiles.hud` again (`arcade_profiles.idle` holds the 3 minutes).
 
+## Saves per profile (M-11)
+
+With the flag on, each profile's saved games are its own: Theo playing
+Pokemon starts from his own save (or a new game), not Matt's, and his saving
+leaves Matt's alone. That holds for both kinds of save:
+
+- **In-game saves** (the game's own Save, kept in a `.srm`), and
+- **save states** (Coin + Button 6 saves, Coin + Button 3 loads).
+
+Where they are kept:
+
+- **The owner** saves where games always have, beside each ROM
+  (`/home/pi/RetroPie/roms/<system>/`). So every save already on the cabinet
+  before this milestone is the owner's, and so is every save made with the
+  flag off.
+- **Every other profile**, Guest included, saves in
+  `/home/pi/.pi-arcade/saves/<profile id>/<system>/`. The first time a player
+  starts a game there is no save there yet, so it starts as a new game.
+- **Arcade games** (lr-mame2003, lr-mame2003-plus, lr-fbneo): save states are
+  per profile like every other game's, but their in-game save stays shared
+  beside the ROM. For an arcade machine that is its high-score table and
+  settings (`mame2003/hi`, `nvram`), which the high-score screen reads and
+  credits to whoever set the score.
+- **LBreakout2**: its Resume Last Game (`~/.lgames/lbr2_save_*`) is per
+  profile. For a profile other than the owner the owner's file is moved aside
+  before the game and the profile's put in its place, and after the game they
+  swap back (`saves/live.json` notes a swap in progress; after a power cut
+  mid-game it is put right at the next boot or game). Its settings are shared.
+- **Space Cadet Pinball** keeps no saved game, only its settings and its own
+  high scores, so there is nothing to keep apart.
+
+With the flag off nothing changes: every game saves beside its ROM as before.
+Removing a profile in the admin leaves its saves in `saves/<profile id>/`;
+a new profile given the same id later would find them.
+
+On the cabinet `scripts/runcommand-onlaunch.sh` (linked by `make install`
+into `/opt/retropie/configs/all/`, beside the start and end hooks) runs just
+before the emulator starts, after runcommand has written the RetroArch config
+it appends to the game's command (`/dev/shm/retroarch.cfg`). For a profile
+other than the owner it adds `savefile_directory` and `savestate_directory`
+there (`arcade_profiles.saves`); for the owner, and with the flag off, it adds
+nothing. If it fails, the game is stopped rather than started on the owner's
+saves. `make preflight` checks it is linked ("game hooks").
+
+Simulator: the game list has Pokemon Emerald. Button 1 wins a badge, Button 5
+saves in the game (read back the next time it starts), Coin + 6 saves a state
+and Coin + 3 loads it. The side panel's **Saved games** lists every save on
+the simulated cabinet and its badges: the owner's in `roms/gba/`, everyone
+else's in `saves/<profile>/gba/`. Each start of `make sim` clears them.
+
+Not yet checked on the cabinet: RetroArch 1.10 there honouring the appended
+save folders (it reads `--appendconfig` the same way for runcommand's video
+settings), and LBreakout2's save file name, read from the game binary
+(`lbr2_save_%d` in `~/.lgames`), not from a saved game.
+
 ## High scores
 
 With the flag on, a sign-in screen left alone for 30 seconds (nothing entered)
@@ -261,9 +317,10 @@ the Pi first (`make deploy`).
 the flag once more and, unless the owner turned it on meanwhile, ends there
 with EmulationStation's exit status, as before.
 
-It also links `scripts/runcommand-onstart.sh` and `runcommand-onend.sh` into
-`/opt/retropie/configs/all/`, which RetroPie's runcommand runs before and after
-every game. They do nothing unless EmulationStation was started by
+It also links `scripts/runcommand-onstart.sh`, `runcommand-onlaunch.sh` and
+`runcommand-onend.sh` into `/opt/retropie/configs/all/`, which RetroPie's
+runcommand runs before every game, just before its emulator starts, and after
+it. They do nothing unless EmulationStation was started by
 `arcade-session.sh` with the flag on (it sets `ARCADE_PROFILES_ENFORCED=1`), so
 with the flag off games launch exactly as before. If either file already exists
 and is not a link, the installer leaves it alone and warns.

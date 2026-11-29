@@ -36,6 +36,10 @@ plain_emulationstation() {
   enforce_on || exit "$status"
 }
 
+# A port's save files swapped for a profile's when the power went mid-game
+# go back to their owners (arcade_profiles.saves); nothing to do otherwise.
+PYTHONPATH="$REPO_DIR/src" python3 -m arcade_profiles.saves recover 2>/dev/null
+
 enforce_on || plain_emulationstation "$@"
 
 [[ -f "$CONSOLE_FONT" ]] && setfont "$CONSOLE_FONT" 2>/dev/null
