@@ -9,6 +9,7 @@ Coin + Start exit chord, and anything still held from leaving
 EmulationStation, from ever counting as part of a combo.
 """
 
+from .idle import Idle
 from .switch import CoinHold
 
 ROLE_LABELS = {'owner': 'Owner', 'player': 'Player', 'guest': 'Guest'}
@@ -33,6 +34,7 @@ class SignIn:
         self._void = set()          # held inputs that overlapped Coin
         self._coin_chorded = False  # something else was pressed during this Coin hold
         self._last_input = now
+        self._idle = Idle(now)      # the welcome screen left alone signs out
         self._message = None
         self._message_until = 0.0
         self.signed_in = None
@@ -70,6 +72,7 @@ class SignIn:
 
     def feed(self, name, pressed, now):
         self.tick(now)
+        self._idle.touch(now)
         if pressed:
             self._press(name, now)
         elif name in self._held:
@@ -82,13 +85,16 @@ class SignIn:
             self._message = None
         if self._switch.tick(now) and self.signed_in is not None and not self.done:
             self._sign_out()
+        if self.signed_in is not None and not self.done and not self._held and self._idle.due(now):
+            self._sign_out(switching=self.switching)
         if self.signed_in is not None and now - self._status_at >= self.STATUS_SECONDS:
             self._refresh_status(now)
 
-    def _sign_out(self):
-        """Holding Coin on the welcome screen: someone else is playing."""
+    def _sign_out(self, switching=True):
+        """Holding Coin on the welcome screen (someone else is playing), or
+        the welcome screen left alone for 3 minutes (arcade_profiles.idle)."""
         self.signed_in = None
-        self.switching = True
+        self.switching = switching
         self._status = []
         self._entry = []
         self._message = None
@@ -127,6 +133,7 @@ class SignIn:
         for p in self._profiles:
             if p.combo == entry:
                 self.signed_in = p
+                self._idle.touch(now)
                 self._refresh_status(now)
                 self._entry = []
                 self._message = None
