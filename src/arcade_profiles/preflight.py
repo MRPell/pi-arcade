@@ -104,6 +104,24 @@ def _high_scores(hi_dirs):
     return OK, '; '.join(parts)
 
 
+def _screen_edge(display):
+    """Where the who-is-playing bar sits on the TV. With overscan on and
+    overscan_scale=1 (RetroPie's config.txt) the firmware scales every layer,
+    EmulationStation, games and the bar alike, into a frame inset from the
+    TV's edges (48 pixels on a 1080p TV unless overscan_top says otherwise),
+    so the bar is flush with the top of the picture but that far below the
+    TV's top edge. Only the cabinet's display settings move it; nothing drawn
+    can go into the border."""
+    if display.get('disable_overscan') == '1' or display.get('overscan_scale') != '1':
+        return OK, 'the picture fills the TV, so the who-is-playing bar sits on its top edge'
+    border = display.get('overscan_top', '0')
+    border = '48 pixels' if border in ('0', '') else '%s pixels' % border
+    return INFO, ('the picture (EmulationStation, games and the who-is-playing bar) is inset '
+                  '%s from the TV\'s edges by overscan; to put the bar on the TV\'s top edge, '
+                  'set disable_overscan=1 in /boot/config.txt and reboot (everything then '
+                  'fills the screen, with the flag off too)' % border)
+
+
 def _profiles(state):
     try:
         profiles = check_profiles(load_raw_profiles(state))
@@ -119,7 +137,8 @@ def _flag(state):
     return INFO, 'arcade-profiles.enforce is off; turn it on in make admin'
 
 
-def checks(timezone, cabinet_timezone, synced, pad_names, configs_dir, repo_dir, font, hi_dirs, state):
+def checks(timezone, cabinet_timezone, synced, pad_names, configs_dir, repo_dir, font, hi_dirs, state,
+           display=None):
     """[(status, name, detail)] for every launch check."""
     results = [
         ('autostart', _autostart(configs_dir)),
@@ -133,6 +152,8 @@ def checks(timezone, cabinet_timezone, synced, pad_names, configs_dir, repo_dir,
         ('profiles', _profiles(state)),
         ('flag', _flag(state)),
     ]
+    if display is not None:
+        results.insert(-2, ('screen edge', _screen_edge(display)))
     return [(status, name, detail) for name, (status, detail) in results]
 
 
@@ -143,6 +164,20 @@ def cabinet_time_zone():
         return out.stdout.decode().strip() or None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def display_settings():
+    """The firmware's display settings that place the picture on the TV, or {} off a Pi."""
+    out = {}
+    for key in ('disable_overscan', 'overscan_scale', 'overscan_top'):
+        try:
+            got = subprocess.run(['vcgencmd', 'get_config', key], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=5).stdout.decode().strip()
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        if '=' in got:
+            out[key] = got.split('=', 1)[1]
+    return out
 
 
 def pad_names():
@@ -164,7 +199,8 @@ def main(argv):
     parser.add_argument('--timezone', required=True, help="the owner's time zone, e.g. America/Denver")
     args = parser.parse_args(argv)
     results = checks(args.timezone, cabinet_time_zone(), play.network_time_synced(), pad_names(),
-                     CONFIGS_DIR, REPO_DIR, CONSOLE_FONT, scores.hi_dirs(), state_dir())
+                     CONFIGS_DIR, REPO_DIR, CONSOLE_FONT, scores.hi_dirs(), state_dir(),
+                     display_settings() or None)
     for status, name, detail in results:
         print('%-5s %s: %s' % (status, name, detail))
     return 1 if any(status == FAIL for status, _, _ in results) else 0
