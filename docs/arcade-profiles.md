@@ -9,8 +9,9 @@ Built: sign-in (M-1), hours and time limits (M-2), the admin on the owner's
 computer (M-3), the high-score screen with score owners (M-4), the launch
 checks for turning it on at the real cabinet (M-5, see Launch below), quick
 switch and who is playing (M-7), the screen saver with scores and guide (M-8),
-the usage view in the admin (M-9), idle sign-out (M-10), and saves per
-profile (M-11).
+the usage view in the admin (M-9), idle sign-out (M-10), saves per
+profile (M-11), and the fixes for the switch flash, the bar in games and the
+lost save state (M-12, below).
 
 ## The flag
 
@@ -144,6 +145,40 @@ screen ("Press any button to play") left alone for 3 minutes goes back to
 sign-in the same way. With the flag off nothing signs out. On the cabinet it
 is `arcade_profiles.hud` again (`arcade_profiles.idle` holds the 3 minutes).
 
+### Fixes found at the cabinet (M-12)
+
+Causes found on the cabinet on 2026-11-28, not guessed:
+
+- **The bar stayed on during games, and a save state was lost (F-7, F-8).**
+  The hud told a game was running by a process named `runcommand.sh`, but
+  RetroPie's `runcommand.sh` starts with `#!/usr/bin/env bash`, so its process
+  is named `bash` (checked with `ps` on the cabinet). The hud never saw a game,
+  so it kept the bar over every game, and in a game Coin held for 2 seconds
+  (or 3 minutes without a press) brought up the sign-in screen over it with
+  the pad grabbed: RetroArch then got no Coin + Button 6, and no state was
+  saved. RetroArch itself saves and loads per profile: with the hook's save
+  folders appended, Aladdin's state went to the profile's folder and loaded
+  back (run on the cabinet, RetroArch 1.10). The hud now finds runcommand by
+  its command line, so during a game nothing is drawn and Coin and idle are
+  left to the game.
+- **The switch screen flashed (F-6).** Each redraw of the layer took the old
+  picture off in one display update and put the new one on in the next, so
+  EmulationStation showed through for a frame each time; the switch screen
+  redraws as it comes up, at each combo input, at the welcome screen and as
+  it goes. Now the new picture replaces the old in one update, and the same
+  picture is not drawn twice.
+- **The bar sat about an inch below the top (Q-8).** The cabinet's
+  `/boot/config.txt` has overscan on with `overscan_scale=1`, so the firmware
+  draws everything, EmulationStation, games and the bar alike, inside a frame
+  48 pixels in from each edge of the TV (`vcgencmd dispmanx_list`: games and
+  the bar at `dst:48,48`). The bar is flush with the top of that picture;
+  nothing drawn can go into the border (a layer placed above it is not shown
+  at all). To put it on the TV's very top edge, set `disable_overscan=1` in
+  `/boot/config.txt` and reboot; that makes EmulationStation and every game
+  fill the screen too, flag on or off, so it is the owner's call and not
+  done by `make install`. `make preflight` says where the bar sits
+  ("screen edge").
+
 ## Saves per profile (M-11)
 
 With the flag on, each profile's saved games are its own: Theo playing
@@ -190,13 +225,15 @@ saves. `make preflight` checks it is linked ("game hooks").
 
 Simulator: the game list has Pokemon Emerald. Button 1 wins a badge, Button 5
 saves in the game (read back the next time it starts), Coin + 6 saves a state
-and Coin + 3 loads it. The side panel's **Saved games** lists every save on
-the simulated cabinet and its badges: the owner's in `roms/gba/`, everyone
-else's in `saves/<profile>/gba/`. Each start of `make sim` clears them.
+and Coin + 3 loads it. Aladdin, a Mega Drive game, has save states only:
+Button 1 clears a level, Coin + 6 saves a state and Coin + 3 loads it. The
+side panel's **Saved games** lists every save on the simulated cabinet: the
+owner's in `roms/<system>/`, everyone else's in `saves/<profile>/<system>/`.
+Each start of `make sim` clears them.
 
-Not yet checked on the cabinet: RetroArch 1.10 there honouring the appended
-save folders (it reads `--appendconfig` the same way for runcommand's video
-settings), and LBreakout2's save file name, read from the game binary
+RetroArch 1.10 on the cabinet honours the appended save folders: checked
+2026-11-28 by saving and loading an Aladdin state with them appended (M-12).
+Not yet checked: LBreakout2's save file name, read from the game binary
 (`lbr2_save_%d` in `~/.lgames`), not from a saved game.
 
 ## High scores

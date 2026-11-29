@@ -30,13 +30,14 @@ shows the high scores and the cabinet guide, as the cabinet's
 arcade_profiles.hud draws over EmulationStation's; off, it dims the screen as
 before. Any button returns to the home page, and does nothing else.
 
-Pokemon Emerald keeps saved games, as a RetroArch game does on the cabinet:
-Button 1 wins a badge, Button 5 saves in the game (its .srm, read back when
-the game starts), Coin + Button 6 saves a state and Coin + Button 3 loads it
-(RetroArch's hotkeys on the cabinet). Where they are kept is decided by the
+Pokemon Emerald and Aladdin keep saved games, as RetroArch games do on the
+cabinet: Button 1 wins a badge (Aladdin: clears a level), Button 5 saves in
+Pokemon (its .srm, read back when the game starts; Aladdin, a Mega Drive game,
+has no in-game save), Coin + Button 6 saves a state and Coin + Button 3 loads
+it (RetroArch's hotkeys on the cabinet). Where they are kept is decided by the
 real arcade_profiles.saves, as runcommand-onlaunch.sh does on the cabinet:
-beside the ROM (state_dir/roms/gba) for the owner and with the flag off, and
-state_dir/saves/<profile>/gba for everyone else.
+beside the ROM (state_dir/roms/<system>) for the owner and with the flag off,
+and state_dir/saves/<profile>/<system> for everyone else.
 
 A signed-in player who leaves EmulationStation (with no game running) or the
 welcome screen for 3 minutes with no button pressed is signed out and the
@@ -60,9 +61,15 @@ from arcade_profiles.usage import Ledger
 
 # Title and the rom whose hiscore save it writes (config/hiscores.json); None keeps no score.
 GAMES = [('Galaga', 'galaga'), ('Pac-Man', 'pacman'), ('Donkey Kong', 'dkong'),
-         ('Space Invaders', 'invaders'), ('Super Mario Bros.', None), ('Pokemon Emerald', None)]
-# Stand-in games that keep saved games: title -> (system, emulator, rom file).
-SAVING_GAMES = {'Pokemon Emerald': ('gba', 'lr-mgba', 'Pokemon - Emerald Version (USA).gba')}
+         ('Space Invaders', 'invaders'), ('Super Mario Bros.', None), ('Pokemon Emerald', None),
+         ('Aladdin', None)]
+# Stand-in games that keep saved games: title -> (system, emulator, rom file,
+# what Button 1 wins, whether the game has its own in-game save). Aladdin, a
+# Mega Drive game, has only RetroArch's save states.
+SAVING_GAMES = {
+    'Pokemon Emerald': ('gba', 'lr-mgba', 'Pokemon - Emerald Version (USA).gba', 'badges', True),
+    'Aladdin': ('megadrive', 'lr-genesis-plus-gx', 'Aladdin (USA).zip', 'levels', False),
+}
 POINTS = {'1': 100, '2': 1000}
 ES_MENU = ['Quit EmulationStation', 'Close menu']
 # Where holding Coin switches player: EmulationStation's pages, and its
@@ -309,17 +316,19 @@ class CabinetSim:
 
     def _start_saving_game(self, title):
         """What runcommand-onlaunch.sh decides, then the game reading its in-game save."""
-        system, emulator, rom = SAVING_GAMES[title]
+        system, emulator, rom, unit, in_game = SAVING_GAMES[title]
         rom_path = os.path.join(self.state_dir, 'roms', system, rom)
         profile = self._profile() if self.enforced else None
         savefile, savestate = saves.save_dirs(profile, system, emulator, rom_path, self.state_dir)
         stem = os.path.splitext(rom)[0]
         srm = os.path.join(savefile, stem + '.srm')
-        badges = self._read_save(srm)
-        self.game_saves = {'srm': srm, 'state': os.path.join(savestate, stem + '.state'),
-                           'badges': badges or 0,
-                           'message': ('Continued from the save: %d badges' % badges
-                                       if badges is not None else 'New game: no save')}
+        badges = self._read_save(srm) if in_game else None
+        self.game_saves = {'srm': srm if in_game else None,
+                           'state': os.path.join(savestate, stem + '.state'),
+                           'badges': badges or 0, 'unit': unit,
+                           'message': ('Continued from the save: %d %s' % (badges, unit)
+                                       if badges is not None
+                                       else 'New game: no save' if in_game else 'New game')}
 
     @staticmethod
     def _read_save(path):
@@ -339,22 +348,22 @@ class CabinetSim:
         g = self.game_saves
         if 'coin' in self.held and name == '6':
             self._write_save(g['state'], g['badges'])
-            g['message'] = 'State saved: %d badges' % g['badges']
+            g['message'] = 'State saved: %d %s' % (g['badges'], g['unit'])
         elif 'coin' in self.held and name == '3':
             badges = self._read_save(g['state'])
             if badges is None:
                 g['message'] = 'No save state'
             else:
                 g['badges'] = badges
-                g['message'] = 'State loaded: %d badges' % badges
+                g['message'] = 'State loaded: %d %s' % (badges, g['unit'])
         elif 'coin' in self.held:
             return
         elif name == '1':
             g['badges'] += 1
-            g['message'] = 'Won a badge'
-        elif name == '5':
+            g['message'] = 'Won a badge' if g['unit'] == 'badges' else 'Cleared a level'
+        elif name == '5' and g['srm']:
             self._write_save(g['srm'], g['badges'])
-            g['message'] = 'Game saved: %d badges' % g['badges']
+            g['message'] = 'Game saved: %d %s' % (g['badges'], g['unit'])
 
     def _save_files(self):
         """Simulator only: every save on the simulated cabinet's disk."""
@@ -364,8 +373,11 @@ class CabinetSim:
                 for name in sorted(files):
                     if name.endswith(('.srm', '.state')):
                         path = os.path.join(root, name)
+                        system = os.path.basename(root)
+                        unit = next((g[3] for g in SAVING_GAMES.values() if g[0] == system),
+                                    'badges')
                         out.append({'path': os.path.relpath(path, self.state_dir),
-                                    'badges': self._read_save(path)})
+                                    'badges': self._read_save(path), 'unit': unit})
         return sorted(out, key=lambda f: f['path'])
 
     def _save_hiscore(self):
@@ -483,4 +495,6 @@ class CabinetSim:
                              'score': self.game_score if self.game_rom else None}
             if self.game_saves is not None:
                 state['game']['saves'] = {k: self.game_saves[k] for k in ('badges', 'message')}
+                state['game']['saves']['unit'] = self.game_saves['unit']
+                state['game']['saves']['in_game'] = self.game_saves['srm'] is not None
         return state
