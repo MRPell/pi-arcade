@@ -29,6 +29,7 @@
            border-radius: 10px; padding: 10px 12px; min-height: 44px; cursor: pointer; }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   button:disabled { opacity: .4; cursor: default; }
+  #who a { color: var(--accent); text-decoration: none; }
   button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; min-height: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
   .card h2 { font-size: 18px; margin: 0; }
@@ -39,7 +40,7 @@
            background: color-mix(in srgb, var(--pause) 18%, transparent); color: var(--pause); }
   .meta { color: var(--muted); font-size: 14px; margin-top: 4px; }
   .acts { margin-top: 12px; display: grid; gap: 8px; }
-  .acts .group { display: grid; grid-template-columns: 4.2em repeat(3, 1fr); gap: 6px; align-items: center; }
+  .acts .group { display: grid; grid-template-columns: 4.2em repeat(4, 1fr); gap: 6px; align-items: center; }
   .acts .label { color: var(--muted); font-size: 14px; }
   .acts .pause { width: 100%; }
   form { display: grid; gap: 12px; }
@@ -128,6 +129,12 @@
     $('today').textContent = data.today;
     $('who').innerHTML = '';
     $('who').append(data.parent + ' · ');
+    if (data.admin) {
+      var a = document.createElement('a');
+      a.href = 'admin/';
+      a.textContent = 'Settings';
+      $('who').append(a, ' · ');
+    }
     $('who').append(btn('Sign out', 'link', false, function () {
       call('POST', 'api/signout').then(function () { show(''); signedOut(); });
     }));
@@ -175,14 +182,14 @@
       give.className = 'group';
       var gl = document.createElement('span'); gl.className = 'label'; gl.textContent = 'Give';
       give.append(gl);
-      [15, 30, 60].forEach(function (m) {
+      [5, 15, 30, 60].forEach(function (m) {
         give.append(btn('+' + m, '', m > p.extra_room, function () { act('grant', p.id, m); }));
       });
       var take = document.createElement('div');
       take.className = 'group';
       var tl = document.createElement('span'); tl.className = 'label'; tl.textContent = 'Take';
       take.append(tl);
-      [15, 30, 60].forEach(function (m) {
+      [5, 15, 30, 60].forEach(function (m) {
         take.append(btn('−' + m, '', p.left < 1, function () { act('take', p.id, m); }));
       });
       acts.append(give, take);

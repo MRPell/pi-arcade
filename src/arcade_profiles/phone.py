@@ -4,12 +4,12 @@ on the home wifi.
 The owner and the owner's wife, each with their own PIN, can give a profile
 extra minutes for today (up to 60 a day), take minutes off today, and pause
 or resume a profile's play, never for the owner's own account
-(arcade_profiles.adjust, Q-9, DEC-3). Nothing else can be changed here:
-profiles, combos, hours and limits stay with the admin on the owner's
-computer (MH-1), which also sets the two PINs (`set_parents`, through
-arcade_profiles.settings).
+(arcade_profiles.adjust, Q-9, DEC-3). Profiles, combos, hours, limits and
+the two PINs (`set_parents`, through arcade_profiles.settings) are the
+admin's, on the owner's computer and, for the owner's PIN only, at /admin/
+here.
 
-It answers only while arcade-profiles.enforce is on (a 404 otherwise, as if
+Apart from /admin/, it answers only while arcade-profiles.enforce is on (a 404 otherwise, as if
 nothing listened), only to addresses on the home network, and only to a
 phone signed in with a parent's PIN. Five wrong PINs in 10 minutes lock
 signing in for 10 minutes. Changing a parent's PIN signs that parent's
@@ -25,6 +25,17 @@ POST /api/grant    {"profile": "theo", "minutes": 30}
 POST /api/take     {"profile": "theo", "minutes": 30}
 POST /api/pause    {"profile": "theo"}
 POST /api/resume   {"profile": "theo"}
+
+The owner also has the whole admin here (the page admin/index.html, as on
+the owner's computer), at /admin/, signed in with the owner's PIN only. It
+answers with enforce on or off, so the owner can turn enforcement back on
+from a phone:
+
+GET  /admin/              the admin page
+POST /admin/api/signin    {"pin": "1234"}: the owner's PIN only; sets the sign-in cookie
+POST /admin/api/signout
+GET  /admin/api/cabinet   what the admin on the owner's computer shows, with "signed_in"
+POST /admin/api/profiles, /enforce, /scores, /phone   as admin/server.py
 
 The simulator serves the same app under /phone/ on its own clock (make sim).
 """
@@ -44,6 +55,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import adjust, play, settings
+from .profiles import COMBO_INPUT_LABELS, COMBO_INPUTS
 from .rules import remaining_seconds, window_at
 from .session import state_dir
 
@@ -61,6 +73,9 @@ MAX_TRIES = 5
 LOCK_SECONDS = 600
 COOKIE = 'arcade_parent'
 PAGE = os.path.join(os.path.dirname(__file__), 'phone.html')
+ADMIN_PAGE = os.path.join(settings.REPO_DIR, 'admin', 'index.html')
+ADMIN_INPUTS = [[i, COMBO_INPUT_LABELS[i]] for i in COMBO_INPUTS]
+OWNER_ONLY = 'Only the owner can change the cabinet\'s settings.'
 
 
 class PhoneError(ValueError):
@@ -224,6 +239,13 @@ def _home_network(address):
     return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
+SIGNOUT_COOKIE = '%s=; Path=/; Max-Age=0' % COOKIE
+
+
+def _signin_cookie(token):
+    return '%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict' % (COOKIE, token, SIGNIN_DAYS * 86400)
+
+
 def _cookie(headers, name):
     for part in (headers.get('Cookie') or '').split(';'):
         key, _, value = part.strip().partition('=')
@@ -260,11 +282,15 @@ class PhoneApp:
 
     def handle(self, method, path, headers, body, client):
         """(status, content type, body bytes, extra headers)."""
+        path = path.split('?', 1)[0]
+        if path == '/admin' or path.startswith('/admin/'):
+            if not _home_network(client):
+                return self._json({'error': 'only phones on the home wifi can use this'}, 403)
+            return self._admin(method, path[len('/admin'):], headers, body)
         if not settings.enforce_on(self.directory, self.cabinet_default):
             return self._json({'error': 'not found'}, 404)
         if not _home_network(client):
             return self._json({'error': 'only phones on the home wifi can use this'}, 403)
-        path = path.split('?', 1)[0]
         if method == 'GET' and path in ('/', '/index.html'):
             with open(PAGE, 'rb') as f:
                 return 200, 'text/html; charset=utf-8', f.read(), []
@@ -284,8 +310,7 @@ class PhoneApp:
                 token = sign_in(self.directory, request.get('pin'), now)
             except PhoneError as e:
                 return self._json({'error': str(e)}, 403)
-            cookie = '%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict' % (
-                COOKIE, token, SIGNIN_DAYS * 86400)
+            cookie = _signin_cookie(token)
             return self._json(self.status(signed_in(self.directory, token, now)),
                               headers=[('Set-Cookie', cookie)])
         parent = signed_in(self.directory, token, now)
@@ -295,8 +320,7 @@ class PhoneApp:
             return self._json(self.status(parent))
         if method == 'POST' and action == 'signout':
             sign_out(self.directory, token)
-            return self._json({'signed_out': True},
-                              headers=[('Set-Cookie', '%s=; Path=/; Max-Age=0' % COOKIE)])
+            return self._json({'signed_out': True}, headers=[('Set-Cookie', SIGNOUT_COOKIE)])
         if method == 'POST' and action in ('grant', 'take', 'pause', 'resume'):
             try:
                 message = self.change(action, parent, request)
@@ -304,6 +328,71 @@ class PhoneApp:
                 return self._json({'error': str(e)}, 400)
             return self._json(dict(self.status(parent), message=message))
         return self._json({'error': 'not found'}, 404)
+
+    def _admin(self, method, path, headers, body):
+        """The whole admin, for the owner only, with enforce on or off."""
+        if path == '':
+            return 302, 'text/plain', b'', [('Location', 'admin/')]
+        if method == 'GET' and path in ('/', '/index.html'):
+            with open(ADMIN_PAGE, 'rb') as f:
+                return 200, 'text/html; charset=utf-8', f.read(), []
+        if not path.startswith('/api/'):
+            return self._json({'error': 'not found'}, 404)
+        action = path[len('/api/'):]
+        try:
+            request = json.loads(body.decode() or '{}') if method == 'POST' else {}
+        except ValueError:
+            request = None
+        if not isinstance(request, dict):
+            return self._json({'error': 'send JSON'}, 400)
+        now = time.time()
+        token = _cookie(headers, COOKIE)
+        if method == 'POST' and action == 'signin':
+            try:
+                token = sign_in(self.directory, request.get('pin'), now)
+            except PhoneError as e:
+                return self._json({'error': str(e)}, 403)
+            parent = signed_in(self.directory, token, now)
+            if parent['id'] != 'owner':
+                sign_out(self.directory, token)
+                return self._json({'error': OWNER_ONLY}, 403)
+            return self._json(self.admin_state(parent), headers=[('Set-Cookie', _signin_cookie(token))])
+        parent = signed_in(self.directory, token, now)
+        if parent is None:
+            return self._json({'error': 'Sign in with your PIN.', 'signed_out': True}, 401)
+        if parent['id'] != 'owner':
+            return self._json({'error': OWNER_ONLY}, 403)
+        if method == 'GET' and action == 'cabinet':
+            return self._json(dict(self.admin_state(parent), inputs=ADMIN_INPUTS))
+        if method != 'POST':
+            return self._json({'error': 'not found'}, 404)
+        if action == 'signout':
+            sign_out(self.directory, token)
+            return self._json({'signed_out': True}, headers=[('Set-Cookie', SIGNOUT_COOKIE)])
+        if action == 'profiles':
+            change = {'profiles': request.get('profiles')}
+        elif action == 'enforce':
+            change = {'enforce': request.get('enforce')}
+        elif action == 'scores':
+            game, holder = request.get('game'), request.get('holder')
+            if not isinstance(game, str) or not (holder is None or isinstance(holder, str)):
+                return self._json({'error': 'a score change is {"game": "<game>", '
+                                            '"holder": "<profile id>" or null}'}, 400)
+            change = {'scores': {game: holder}}
+        elif action == 'phone':
+            change = {'phone': {'parents': request.get('parents')}}
+        else:
+            return self._json({'error': 'not found'}, 404)
+        try:
+            settings.write(change, self.directory)
+        except ValueError as e:            # SettingsError and ProfileError
+            return self._json({'error': str(e)}, 400)
+        # A changed owner PIN signs this phone out too; the page then asks for the new one.
+        return self._json(self.admin_state(signed_in(self.directory, token, now) or parent))
+
+    def admin_state(self, parent):
+        return dict(settings.show(self.directory, self.cabinet_default),
+                    target='this cabinet', signed_in=parent['name'])
 
     @staticmethod
     def _json(body, status=200, headers=()):
@@ -365,7 +454,7 @@ class PhoneApp:
                        extra_room=(adjust.MAX_EXTRA_MINUTES * 60 - extra) // 60,
                        taken_today=adj.taken(p.id, now.date()) // 60)
             rows.append(row)
-        return {'parent': parent and parent['name'],
+        return {'parent': parent and parent['name'], 'admin': bool(parent) and parent['id'] == 'owner',
                 'today': '%s, %s' % (now.strftime('%a %d %b'), play.clock_time(now)),
                 'max_extra': adjust.MAX_EXTRA_MINUTES, 'profiles': rows}
 

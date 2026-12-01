@@ -4,7 +4,9 @@ Changes the cabinet's profiles (names, combos, hours, time limits) and who
 holds each high score, shows how much each profile played each game (while
 enforcement is on), and turns arcade-profiles.enforce on and off. It talks to the cabinet over SSH, running
 `python3 -m arcade_profiles.settings` there, so only a computer holding the
-cabinet's SSH key can change anything, and it listens on 127.0.0.1 only.
+cabinet's SSH key can change anything through it, and it listens on 127.0.0.1
+only. The cabinet's phone site serves the same page to the owner's PIN
+(arcade_profiles.phone, /admin/).
 `--sim-dir` points it at the simulator's cabinet instead (make admin-sim).
 
 Usage (from the repo root):
@@ -35,17 +37,13 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from arcade_profiles.phone import PhoneError, check_parents  # noqa: E402
-from arcade_profiles.profiles import COMBO_INPUTS, ProfileError  # noqa: E402
+from arcade_profiles.profiles import COMBO_INPUT_LABELS, COMBO_INPUTS, ProfileError  # noqa: E402
 from arcade_profiles.settings import check_profiles  # noqa: E402
 
 PAGE = os.path.join(os.path.dirname(__file__), 'index.html')
 TIMEOUT_SECONDS = 20
 
-# Combos store buttons by number, as the GPIO pin map names them; the admin
-# shows the letter printed on the panel (top row Y X L, bottom row B A R).
-INPUT_LABELS = {'up': '\u2191 Up', 'down': '\u2193 Down', 'left': '\u2190 Left', 'right': '\u2192 Right',
-                '1': 'A', '2': 'B', '3': 'X', '4': 'Y', '5': 'L', '6': 'R', 'start': 'Start'}
-INPUTS = [[i, INPUT_LABELS[i]] for i in COMBO_INPUTS]
+INPUTS = [[i, COMBO_INPUT_LABELS[i]] for i in COMBO_INPUTS]
 
 
 class CabinetError(Exception):

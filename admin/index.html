@@ -28,6 +28,8 @@
   h1 { font-size: 22px; margin: 0; }
   .target { color: var(--muted); font-size: 14px; }
   .target b { color: var(--text); font-weight: 600; }
+  .target a { color: var(--accent); text-decoration: none; }
+  #signin input { width: 8em; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 28px 0 10px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
   .muted { color: var(--muted); }
@@ -116,10 +118,20 @@
   <header>
     <h1>Arcade profiles admin</h1>
     <div class="target">Cabinet: <b id="target">connecting&hellip;</b>
-      <button type="button" id="reload" class="link">Reload from cabinet</button></div>
+      <button type="button" id="reload" class="link">Reload from cabinet</button>
+      <span id="who" hidden>&middot; <b id="who-name"></b>
+        <a id="today-link" href="../">Today&rsquo;s time</a>
+        <button type="button" id="signout" class="link">Sign out</button></span></div>
   </header>
 
   <div id="load-error" class="msg-err" role="alert" hidden></div>
+
+  <form id="signin" class="card add" hidden>
+    <label for="pin">Owner PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]*" maxlength="8">
+    <button type="submit" class="primary">Sign in</button>
+    <span id="signin-note" class="msg-err" role="alert" hidden></span>
+  </form>
 
   <section id="main" hidden>
     <h2>Profile enforcement</h2>
@@ -239,7 +251,10 @@
   function api(method, path, body) {
     return fetch(path, { method: method, headers: { 'Content-Type': 'application/json' },
                          body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); return j; }); });
+      .then(function (r) { return r.json().then(function (j) {
+        if (!r.ok) { var e = new Error(j.error); e.signedOut = !!j.signed_out; throw e; }
+        return j;
+      }); });
   }
 
   function took(state, keepDraft) {
@@ -255,15 +270,32 @@
     phone = state.phone || null;
     phoneUrl = state.phone_url || null;
     if (!keepDraft) draft = copy(saved);
+    // Signed in only on the cabinet's phone site; the computer's admin needs no PIN.
+    $('who').hidden = !state.signed_in;
+    $('who-name').textContent = state.signed_in || '';
+    $('today-link').hidden = !state.enforce;
+    $('signin').hidden = true;
     $('load-error').hidden = true;
     $('main').hidden = false;
     $('bar').hidden = false;
   }
 
+  function failed(e) {
+    if (e.signedOut) { signedOut(); return; }
+    $('load-error').textContent = e.message; $('load-error').hidden = false;
+  }
+
+  function signedOut() {
+    saved = draft = null;
+    ['main', 'bar', 'who'].forEach(function (id) { $(id).hidden = true; });
+    $('target').textContent = 'this cabinet';
+    $('signin').hidden = false;
+    $('pin').focus();
+  }
+
   function load() {
     busy = true; render();
-    api('GET', '/api/cabinet').then(function (s) { note = null; scoreNote = null; took(s); },
-      function (e) { $('load-error').textContent = e.message; $('load-error').hidden = false; })
+    api('GET', 'api/cabinet').then(function (s) { note = null; scoreNote = null; took(s); }, failed)
       .then(function () { busy = false; render(); });
   }
 
@@ -432,7 +464,7 @@
         onchange: function (ev) {
           var holder = ev.target.value || null;
           busy = true; scoreNote = null; render();
-          api('POST', '/api/scores', { game: r.game, holder: holder }).then(function (s) {
+          api('POST', 'api/scores', { game: r.game, holder: holder }).then(function (s) {
             took(s, true);
             var now = scores.find(function (x) { return x.game === r.game; });
             scoreNote = { kind: 'ok', text: r.title + ': the high score is now held by '
@@ -571,7 +603,7 @@
   $('discard').addEventListener('click', function () { draft = copy(saved); note = null; confirmRemove = null; render(); });
   $('save').addEventListener('click', function () {
     busy = true; note = null; render();
-    api('POST', '/api/profiles', { profiles: draft }).then(function (s) {
+    api('POST', 'api/profiles', { profiles: draft }).then(function (s) {
       took(s);
       note = { kind: 'ok', text: 'Saved to the cabinet. Combos work at sign-in right away; hours and time limits apply to the next game and to one already running.' };
     }, function (e) { note = { kind: 'err', text: friendly(e.message) }; })
@@ -579,7 +611,7 @@
   });
   $('flag-btn').addEventListener('click', function () {
     busy = true; render();
-    api('POST', '/api/enforce', { enforce: !enforce }).then(function (s) {
+    api('POST', 'api/enforce', { enforce: !enforce }).then(function (s) {
       took(s, true);
       note = { kind: 'ok', text: 'Enforcement is now ' + (s.enforce ? 'on' : 'off') + ' on the cabinet. It takes effect the next time EmulationStation quits.' };
     }, function (e) { note = { kind: 'err', text: e.message }; })
@@ -592,12 +624,22 @@
       return { id: p.id, name: name.value.trim(), pin: pin.value ? pin.value : null };
     });
     busy = true; phoneNote = null; render();
-    api('POST', '/api/phone', { parents: rows }).then(function (s) {
+    api('POST', 'api/phone', { parents: rows }).then(function (s) {
       took(s, true);
       $('phone-parents').querySelectorAll('[data-field="pin"]').forEach(function (i) { i.value = ''; });
       phoneNote = { kind: 'ok', text: 'Saved to the cabinet. A changed PIN signs that parent\'s phones out.' };
     }, function (e) { phoneNote = { kind: 'err', text: e.message }; })
       .then(function () { busy = false; render(); });
+  });
+  $('signin').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    $('signin-note').hidden = true;
+    api('POST', 'api/signin', { pin: $('pin').value }).then(function (s) {
+      $('pin').value = ''; note = null; took(s); render();
+    }, function (e) { $('signin-note').textContent = e.message; $('signin-note').hidden = false; });
+  });
+  $('signout').addEventListener('click', function () {
+    api('POST', 'api/signout', {}).then(signedOut, failed);
   });
   $('add-btn').addEventListener('click', function () {
     var name = $('new-name').value.trim();

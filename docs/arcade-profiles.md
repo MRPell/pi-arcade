@@ -107,10 +107,10 @@ a phone on the home wifi, without the owner's computer. Open
 `http://retropie.local:8090/` on the phone and sign in with your own PIN; the
 phone stays signed in for 30 days (Sign out on the page ends it).
 
-- **Give** +15, +30 or +60 minutes for today: at most 60 extra minutes per
+- **Give** +5, +15, +30 or +60 minutes for today: at most 60 extra minutes per
   profile per day (Q-9). Unused extra time ends at midnight; the next day the
   profile has its usual limit.
-- **Take** 15, 30 or 60 minutes off today. A take never goes below the time
+- **Take** 5, 15, 30 or 60 minutes off today. A take never goes below the time
   already played: with 10 minutes left, taking 30 takes 10. It ends at
   midnight.
 - **Pause** a profile: it cannot start a game until a parent resumes it, and a
@@ -121,8 +121,9 @@ phone stays signed in for 30 days (Sign out on the page ends it).
 - A game already running follows a change within 15 seconds: extra time lets it
   play on, time taken shortens it.
 - The owner's own account cannot be given, reduced or paused from a phone.
-- Nothing else can be changed from a phone: profiles, combos, hours and limits
-  stay in the admin (MH-1).
+- Everything else (profiles, combos, hours, limits, high scores, enforcement,
+  the PINs) is in the admin, which the owner can also open from the phone:
+  see below.
 
 Who can: only a phone signed in with one of the two parents' PINs, set in the
 admin on the owner's computer (Parents' phones). PINs are 4 to 8 digits, kept
@@ -133,7 +134,20 @@ parent's phones out. The page answers only addresses on the home network.
 
 The page is served by the `pi-arcade-phone` service (port 8090), which
 `make install` sets up. With `arcade-profiles.enforce` off it serves nothing
-(every request is a 404), and nothing at the cabinet changes.
+but the admin (below): the page and its API answer 404, and nothing at the
+cabinet changes.
+
+### The admin on the owner's phone
+
+The whole admin (the same page as on the owner's computer, below) is at
+`http://retropie.local:8090/admin/`, or **Settings** on the phone page. Only
+the owner's PIN opens it: the wife's PIN keeps the phone page and is refused
+here. A phone already signed in as the owner goes straight in; otherwise the
+page asks for the owner's PIN, which counts toward the same five-wrong-PINs
+lockout. It works with enforcement on or off, so the owner can turn
+enforcement back on from the phone. Like the phone page, it answers only
+addresses on the home network. Changing the owner's PIN here signs this phone
+out too; sign in again with the new PIN.
 
 ## At the cabinet
 
