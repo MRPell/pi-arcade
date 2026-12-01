@@ -29,6 +29,7 @@
            border-radius: 10px; padding: 10px 12px; min-height: 44px; cursor: pointer; }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   button:disabled { opacity: .4; cursor: default; }
+  #who a { color: var(--accent); text-decoration: none; }
   button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; min-height: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
   .card h2 { font-size: 18px; margin: 0; }
@@ -128,6 +129,12 @@
     $('today').textContent = data.today;
     $('who').innerHTML = '';
     $('who').append(data.parent + ' · ');
+    if (data.admin) {
+      var a = document.createElement('a');
+      a.href = 'admin/';
+      a.textContent = 'Settings';
+      $('who').append(a, ' · ');
+    }
     $('who').append(btn('Sign out', 'link', false, function () {
       call('POST', 'api/signout').then(function () { show(''); signedOut(); });
     }));

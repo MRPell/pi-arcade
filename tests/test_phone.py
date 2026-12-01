@@ -74,7 +74,8 @@ class Phone:
         return next(p for p in body['profiles'] if p['id'] == pid)
 
 
-class SimPhoneTest(unittest.TestCase):
+class SimPhoneBase(unittest.TestCase):
+    """The simulator's cabinet and phone site, driven by its buttons."""
     cabinet = DEV_CABINET
 
     def setUp(self):
@@ -137,6 +138,8 @@ class SimPhoneTest(unittest.TestCase):
         self.assertEqual(status, 200, body)
         return p
 
+
+class SimPhoneTest(SimPhoneBase):
     # -- AC-25: extra time for today --------------------------------------------- #
 
     def test_ac25_parent_grants_extra_minutes_for_today_only(self):
