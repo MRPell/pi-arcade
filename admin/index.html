@@ -116,7 +116,7 @@
 
     <h2>Profiles</h2>
     <p class="muted small">Combos are pressed one input at a time on the cabinet's sign-in screen: joystick
-      directions, buttons 1&ndash;6 and Start, up to 8. Coin is never part of one. No combo may be the start of another.</p>
+      directions, buttons A B X Y L R and Start, up to 8. Coin is never part of one. No combo may be the start of another.</p>
     <div id="profiles"></div>
     <div class="card add">
       <label for="new-name">Add a player</label>
@@ -180,9 +180,8 @@
 
 <script>
 (function () {
-  var INPUTS = [['up', '↑ Up'], ['down', '↓ Down'], ['left', '← Left'], ['right', '→ Right'],
-                ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['start', 'Start']];
-  var LABEL = {}; INPUTS.forEach(function (i) { LABEL[i[0]] = i[1]; });
+  // Combo inputs and their names (buttons by the letter on the panel), from the admin server.
+  var INPUTS = [], LABEL = {};
   var MAX_COMBO = 8;
   var DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'],
               ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
@@ -228,6 +227,10 @@
     saved = state.profiles;
     scores = state.scores || [];
     usage = state.usage || null;
+    if (state.inputs) {
+      INPUTS = state.inputs;
+      LABEL = {}; INPUTS.forEach(function (i) { LABEL[i[0]] = i[1]; });
+    }
     phone = state.phone || null;
     phoneUrl = state.phone_url || null;
     if (!keepDraft) draft = copy(saved);
@@ -334,7 +337,7 @@
     var pad = el('div', { class: 'pad' });
     INPUTS.forEach(function (i) {
       pad.append(el('button', { type: 'button', text: i[1], disabled: p.combo.length >= MAX_COMBO,
-        'aria-label': 'Add ' + i[0] + ' to ' + p.name + "'s combo",
+        'aria-label': 'Add ' + i[1].replace(/^\S+ /, '') + ' to ' + p.name + "'s combo",
         onclick: function () { p.combo.push(i[0]); render(); } }));
     });
     pad.append(el('button', { type: 'button', text: 'Undo', disabled: !p.combo.length,

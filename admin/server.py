@@ -13,7 +13,8 @@ Usage (from the repo root):
 
 GET  /               the admin page
 GET  /api/cabinet    {"target", "enforce", "profiles", "from_admin", "scores"} as the cabinet has them,
-                     and "usage" (plays per profile and game) while enforcement is on
+                     "usage" (plays per profile and game) while enforcement is on, and "inputs":
+                     [[input, label], ...], each combo input as the admin names it
 POST /api/profiles   {"profiles": {...}}: checked here, then written to the cabinet
 POST /api/enforce    {"enforce": true|false}
 POST /api/scores     {"game": "<rom>", "holder": "<profile id>" or null}: who holds that high score
@@ -34,11 +35,17 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from arcade_profiles.phone import PhoneError, check_parents  # noqa: E402
-from arcade_profiles.profiles import ProfileError  # noqa: E402
+from arcade_profiles.profiles import COMBO_INPUTS, ProfileError  # noqa: E402
 from arcade_profiles.settings import check_profiles  # noqa: E402
 
 PAGE = os.path.join(os.path.dirname(__file__), 'index.html')
 TIMEOUT_SECONDS = 20
+
+# Combos store buttons by number, as the GPIO pin map names them; the admin
+# shows the letter printed on the panel (top row Y X L, bottom row B A R).
+INPUT_LABELS = {'up': '\u2191 Up', 'down': '\u2193 Down', 'left': '\u2190 Left', 'right': '\u2192 Right',
+                '1': 'A', '2': 'B', '3': 'X', '4': 'Y', '5': 'L', '6': 'R', 'start': 'Start'}
+INPUTS = [[i, INPUT_LABELS[i]] for i in COMBO_INPUTS]
 
 
 class CabinetError(Exception):
@@ -138,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
         elif self.path == '/api/cabinet':
-            self._cabinet(self.server.cabinet.show)
+            self._cabinet(lambda: dict(self.server.cabinet.show(), inputs=INPUTS))
         else:
             self._json({'error': 'not found'}, 404)
 
