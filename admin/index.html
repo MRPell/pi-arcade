@@ -137,6 +137,21 @@
       <div id="score-note" role="status" aria-live="polite"></div>
     </div>
 
+    <div id="phone-section" hidden>
+      <h2>Parents' phones</h2>
+      <p class="muted small">You and your wife can each give a profile extra minutes for today (up to 60 a day),
+        take minutes off today, and pause or resume a profile, from a phone on the home wifi, each with your own
+        PIN. Never for your own account; everything else stays here.
+        <span id="phone-url"></span></p>
+      <div class="card" id="phone-card">
+        <div id="phone-parents"></div>
+        <div class="add" style="margin-top:12px">
+          <button type="button" id="phone-save" class="primary">Save phone PINs</button>
+          <span id="phone-note" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+    </div>
+
     <div id="usage-section" hidden>
       <h2>Usage</h2>
       <p class="muted small">How many times each profile played each game on the cabinet, and for how long,
@@ -178,6 +193,9 @@
   var scores = [];    // the cabinet's high scores and who holds each
   var scoreNote = null;
   var usage = null;   // how much each profile played each game; only while enforcement is on
+  var phone = null;   // the two parents who can use the phone page; only while enforcement is on
+  var phoneUrl = null;
+  var phoneNote = null;
   var draft = null;   // the owner's edits, same shape
   var enforce = null;
   var busy = false;
@@ -210,6 +228,8 @@
     saved = state.profiles;
     scores = state.scores || [];
     usage = state.usage || null;
+    phone = state.phone || null;
+    phoneUrl = state.phone_url || null;
     if (!keepDraft) draft = copy(saved);
     $('load-error').hidden = true;
     $('main').hidden = false;
@@ -439,6 +459,35 @@
     $('no-usage').hidden = usage.games.length > 0;
   }
 
+  function renderPhone() {
+    $('phone-section').hidden = !phone;
+    if (!phone) return;
+    $('phone-url').textContent = phoneUrl ? 'On the phone, open ' + phoneUrl + ' .' : '';
+    var list = $('phone-parents');
+    if (!list.dataset.built) {
+      list.replaceChildren();
+      phone.forEach(function (p) {
+        list.append(field(p.label, el('div', { class: 'limit' }, [
+          el('input', { 'aria-label': p.label + ' name', 'data-parent': p.id, 'data-field': 'name',
+                        value: p.name, placeholder: 'Name', maxlength: 20 }),
+          el('input', { 'aria-label': p.label + ' PIN', 'data-parent': p.id, 'data-field': 'pin',
+                        type: 'password', inputmode: 'numeric', autocomplete: 'new-password', maxlength: 8,
+                        placeholder: p.pin_set ? 'PIN set (type to change)' : '4-8 digit PIN' }),
+          el('span', { class: 'muted small', 'data-pin-state': p.id, text: p.pin_set ? 'PIN set' : 'No PIN yet' })
+        ])));
+      });
+      list.dataset.built = '1';
+    } else {
+      phone.forEach(function (p) {
+        list.querySelector('[data-pin-state="' + p.id + '"]').textContent = p.pin_set ? 'PIN set' : 'No PIN yet';
+      });
+    }
+    var n = $('phone-note');
+    n.className = phoneNote ? (phoneNote.kind === 'err' ? 'msg-err' : 'msg-ok') : '';
+    n.textContent = phoneNote ? phoneNote.text : '';
+    $('phone-save').disabled = busy;
+  }
+
   function renderBar() {
     var status = $('status');
     status.replaceChildren();
@@ -472,6 +521,7 @@
       }
     }
     renderScores();
+    renderPhone();
     renderUsage();
     renderBar();
   }
@@ -501,6 +551,20 @@
       took(s, true);
       note = { kind: 'ok', text: 'Enforcement is now ' + (s.enforce ? 'on' : 'off') + ' on the cabinet. It takes effect the next time EmulationStation quits.' };
     }, function (e) { note = { kind: 'err', text: e.message }; })
+      .then(function () { busy = false; render(); });
+  });
+  $('phone-save').addEventListener('click', function () {
+    var rows = phone.map(function (p) {
+      var name = $('phone-parents').querySelector('[data-parent="' + p.id + '"][data-field="name"]');
+      var pin = $('phone-parents').querySelector('[data-parent="' + p.id + '"][data-field="pin"]');
+      return { id: p.id, name: name.value.trim(), pin: pin.value ? pin.value : null };
+    });
+    busy = true; phoneNote = null; render();
+    api('POST', '/api/phone', { parents: rows }).then(function (s) {
+      took(s, true);
+      $('phone-parents').querySelectorAll('[data-field="pin"]').forEach(function (i) { i.value = ''; });
+      phoneNote = { kind: 'ok', text: 'Saved to the cabinet. A changed PIN signs that parent\'s phones out.' };
+    }, function (e) { phoneNote = { kind: 'err', text: e.message }; })
       .then(function () { busy = false; render(); });
   });
   $('add-btn').addEventListener('click', function () {

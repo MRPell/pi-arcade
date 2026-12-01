@@ -65,8 +65,10 @@ ADMIN_PORT ?= 21010
 admin:
 	python3 -m admin.server --port $(ADMIN_PORT) --pi $(PI_HOST) --pi-dir $(PI_DIR)
 
-# The admin pointed at the simulator's cabinet (start make sim first)
+# The admin pointed at the simulator's cabinet (start make sim first). The
+# simulator serves the parents' phone page at http://127.0.0.1:$(PORT)/phone/
+# (PINs in config/phone.dev.json).
 admin-sim:
-	python3 -m admin.server --port $(ADMIN_PORT) --sim-dir $(SIM_DIR)
+	python3 -m admin.server --port $(ADMIN_PORT) --sim-dir $(SIM_DIR) --phone-url http://127.0.0.1:$(PORT)/phone/
 
 .PHONY: test test-pi preflight sim sim-flag-off admin admin-sim deploy install deploy-install ssh logs restart-daemon gpio-test status

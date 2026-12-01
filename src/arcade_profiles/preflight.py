@@ -137,8 +137,21 @@ def _flag(state):
     return INFO, 'arcade-profiles.enforce is off; turn it on in make admin'
 
 
+def _phone(state, service_active):
+    from .phone import PARENT_LABELS, PORT, read_parents
+    if not service_active:
+        return FAIL, ("pi-arcade-phone is not running, so the parents' phone page is down; "
+                      'run make install')
+    set_pins = read_parents(state)
+    missing = [PARENT_LABELS[pid].lower() for pid in PARENT_LABELS if pid not in set_pins]
+    if missing:
+        return INFO, ('on port %d; no PIN yet for %s: set it in make admin'
+                      % (PORT, ' or '.join(missing)))
+    return OK, 'on port %d, PINs set for %s' % (PORT, ' and '.join(p['name'] for p in set_pins.values()))
+
+
 def checks(timezone, cabinet_timezone, synced, pad_names, configs_dir, repo_dir, font, hi_dirs, state,
-           display=None):
+           display=None, phone_service=None):
     """[(status, name, detail)] for every launch check."""
     results = [
         ('autostart', _autostart(configs_dir)),
@@ -154,6 +167,8 @@ def checks(timezone, cabinet_timezone, synced, pad_names, configs_dir, repo_dir,
     ]
     if display is not None:
         results.insert(-2, ('screen edge', _screen_edge(display)))
+    if phone_service is not None:
+        results.insert(-2, ('phone page', _phone(state, phone_service)))
     return [(status, name, detail) for name, (status, detail) in results]
 
 
@@ -180,6 +195,15 @@ def display_settings():
     return out
 
 
+def phone_service_active():
+    try:
+        out = subprocess.run(['systemctl', 'is-active', 'pi-arcade-phone'],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.stdout.decode().strip() == 'active'
+
+
 def pad_names():
     try:
         import evdev
@@ -200,7 +224,7 @@ def main(argv):
     args = parser.parse_args(argv)
     results = checks(args.timezone, cabinet_time_zone(), play.network_time_synced(), pad_names(),
                      CONFIGS_DIR, REPO_DIR, CONSOLE_FONT, scores.hi_dirs(), state_dir(),
-                     display_settings() or None)
+                     display_settings() or None, phone_service_active())
     for status, name, detail in results:
         print('%-5s %s: %s' % (status, name, detail))
     return 1 if any(status == FAIL for status, _, _ in results) else 0

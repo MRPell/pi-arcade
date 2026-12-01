@@ -17,6 +17,9 @@ GET  /api/cabinet    {"target", "enforce", "profiles", "from_admin", "scores"} a
 POST /api/profiles   {"profiles": {...}}: checked here, then written to the cabinet
 POST /api/enforce    {"enforce": true|false}
 POST /api/scores     {"game": "<rom>", "holder": "<profile id>" or null}: who holds that high score
+POST /api/phone      {"parents": [{"id": "owner"|"wife", "name", "pin": "1234" or null}]}: the two
+                     parents who can change a profile's time today from a phone (M-13, M-15),
+                     each with their own PIN (null keeps the PIN set)
 """
 
 import argparse
@@ -30,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from arcade_profiles.phone import PhoneError, check_parents  # noqa: E402
 from arcade_profiles.profiles import ProfileError  # noqa: E402
 from arcade_profiles.settings import check_profiles  # noqa: E402
 
@@ -45,10 +49,11 @@ class Cabinet:
     """The cabinet's settings, reached by running arcade_profiles.settings
     through command (ssh to the Pi, or locally for the simulator)."""
 
-    def __init__(self, command, label, env=None):
+    def __init__(self, command, label, env=None, phone_url=None):
         self.command = command
         self.label = label
         self.env = env
+        self.phone_url = phone_url
 
     def _run(self, sub, payload=None):
         try:
@@ -66,7 +71,10 @@ class Cabinet:
                 self.label, err[-1] if err else 'no answer (exit %d)' % proc.returncode))
         if 'error' in answer:
             raise CabinetError('The cabinet refused the change: %s' % answer['error'])
-        return dict(answer, target=self.label)
+        out = dict(answer, target=self.label)
+        if 'phone' in out and self.phone_url:
+            out['phone_url'] = self.phone_url
+        return out
 
     def show(self):
         return self._run('show')
@@ -76,16 +84,18 @@ class Cabinet:
 
 
 def ssh_cabinet(host, pi_dir):
+    from arcade_profiles.phone import PORT
     remote = 'PYTHONPATH=%s python3 -m arcade_profiles.settings' % shlex.quote(pi_dir + '/src')
-    return Cabinet(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host, remote], host)
+    return Cabinet(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host, remote], host,
+                   phone_url='http://%s:%d/' % (host.rsplit('@', 1)[-1], PORT))
 
 
-def sim_cabinet(sim_dir):
+def sim_cabinet(sim_dir, phone_url=None):
     env = dict(os.environ, PYTHONPATH=os.path.join(REPO, 'src'),
                PI_ARCADE_STATE_DIR=os.path.abspath(sim_dir))
     env.pop('PI_ARCADE_CABINET_CONFIG', None)
     return Cabinet([sys.executable, '-m', 'arcade_profiles.settings'],
-                   'the simulator (%s)' % os.path.basename(os.path.abspath(sim_dir)), env)
+                   'the simulator (%s)' % os.path.basename(os.path.abspath(sim_dir)), env, phone_url)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -154,6 +164,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({'error': 'a score change is {"game": "<game>", '
                                             '"holder": "<profile id>" or null}'}, 400)
             self._cabinet(lambda: cabinet.write({'scores': {game: holder}}))
+        elif self.path == '/api/phone':
+            try:
+                check_parents(body)
+            except PhoneError as e:
+                return self._json({'error': str(e)}, 400)
+            self._cabinet(lambda: cabinet.write({'phone': {'parents': body['parents']}}))
         else:
             self._json({'error': 'not found'}, 404)
 
@@ -172,8 +188,10 @@ def main():
     target.add_argument('--sim-dir', help="the simulator's cabinet (make sim's state dir)")
     parser.add_argument('--pi-dir', default='/home/pi/pi-arcade')
     parser.add_argument('--port', type=int, default=21010)
+    parser.add_argument('--phone-url', help="where the simulator's phone page is (make admin-sim)")
     args = parser.parse_args()
-    cabinet = ssh_cabinet(args.pi, args.pi_dir) if args.pi else sim_cabinet(args.sim_dir)
+    cabinet = (ssh_cabinet(args.pi, args.pi_dir) if args.pi
+               else sim_cabinet(args.sim_dir, args.phone_url))
     httpd = make_server(args.port, cabinet)
     print('Arcade profiles admin: http://127.0.0.1:%d  (cabinet: %s)' % (args.port, cabinet.label),
           flush=True)

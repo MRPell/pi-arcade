@@ -21,6 +21,11 @@ Rules, per profile in config/profiles.json:
 The owner has no limits. The guest has its own limits, and also cannot play
 while any player's time is used up, so guest play never adds time for a
 player (MH-2). With an untrustworthy clock only the owner plays (DEC-1).
+
+A parent's changes from a phone (arcade_profiles.adjust, passed as adjust)
+apply on top: extra minutes and minutes taken off count on their own day
+only, and a paused profile cannot start a game until resumed. A guest cannot
+play while any player is paused either, as while a player's time is used up.
 """
 
 import datetime as dt
@@ -141,12 +146,34 @@ def allowance_seconds(profile, now, plays, since):
     return base + max(0, base - _used(profile.id, plays, prev, start))
 
 
-def remaining_seconds(profile, now, plays, since):
+def _extra_seconds(profile, now, plays, since, adjust, start):
+    """Extra time from the phones that counts now: all of today's, and of an
+    earlier day in this period only what was played beyond the period's
+    allowance that day, since unused extra time ends at midnight."""
+    today = now.date()
+    allowance = allowance_seconds(profile, now, plays, since)
+    counted = 0
+    day = start.date()
+    while day < today:
+        extra = adjust.extra(profile.id, day)
+        if extra:
+            day_end = dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
+            over = _used(profile.id, plays, start, day_end) - allowance - counted
+            counted += min(extra, max(0, over))
+        day += dt.timedelta(days=1)
+    return counted + adjust.extra(profile.id, today)
+
+
+def remaining_seconds(profile, now, plays, since, adjust=None):
     """Play time left in the current period; None for the owner (no limit)."""
     if profile.role == 'owner':
         return None
     start, end = period_bounds(profile.limits, now)
-    return max(0, allowance_seconds(profile, now, plays, since) - _used(profile.id, plays, start, end))
+    left = allowance_seconds(profile, now, plays, since) - _used(profile.id, plays, start, end)
+    if adjust is not None:
+        left += (_extra_seconds(profile, now, plays, since, adjust, start)
+                 - adjust.taken(profile.id, now.date()))
+    return max(0, left)
 
 
 def window_at(limits, now):
@@ -161,16 +188,18 @@ def window_at(limits, now):
 
 # -- the decision ------------------------------------------------------- #
 
-def _decide_now(profiles, profile, now, plays, since):
+def _decide_now(profiles, profile, now, plays, since, adjust=None):
     window = window_at(profile.limits, now)
     if window is None:
         return Decision(False, 'hours', profile)
-    left = remaining_seconds(profile, now, plays, since)
+    left = remaining_seconds(profile, now, plays, since, adjust)
     if left < MIN_START_SECONDS:
         return Decision(False, 'used_up', profile)
     if profile.role == 'guest':
         for p in profiles:
-            if p.role == 'player' and remaining_seconds(p, now, plays, since) < MIN_START_SECONDS:
+            if p.role == 'player' and adjust is not None and adjust.paused(p.id):
+                return Decision(False, 'guest_paused', profile, blocker=p)
+            if p.role == 'player' and remaining_seconds(p, now, plays, since, adjust) < MIN_START_SECONDS:
                 return Decision(False, 'guest_blocked', profile, blocker=p)
     return Decision(True, None, profile, until=min(now + dt.timedelta(seconds=left), window[1]))
 
@@ -193,22 +222,25 @@ def _candidates(profiles, profile, now):
     return sorted(t for t in out if t > now)
 
 
-def decide(profiles, profile, now, plays, since, clock_trusted):
+def decide(profiles, profile, now, plays, since, clock_trusted, adjust=None):
     """May this profile start a game at now (a naive local datetime)?
 
     Allowed decisions carry `until`: when the game must stop (None = never).
-    Refusals carry `reason` (hours, used_up, guest_blocked, clock) and
-    `next_allowed`, the first moment play is allowed again (None if not
-    within SEARCH_DAYS, or the clock cannot be trusted).
+    Refusals carry `reason` (paused, hours, used_up, guest_blocked,
+    guest_paused, clock) and `next_allowed`, the first moment play is allowed
+    again (None if not within SEARCH_DAYS, the clock cannot be trusted, or
+    only a parent's resume from a phone will allow it).
     """
     if profile.role == 'owner':
         return Decision(True, None, profile)
     if not clock_trusted:
         return Decision(False, 'clock', profile)
-    decision = _decide_now(profiles, profile, now, plays, since)
-    if decision.allowed:
+    if adjust is not None and adjust.paused(profile.id):
+        return Decision(False, 'paused', profile)
+    decision = _decide_now(profiles, profile, now, plays, since, adjust)
+    if decision.allowed or decision.reason == 'guest_paused':
         return decision
     for t in _candidates(profiles, profile, now):
-        if _decide_now(profiles, profile, t, plays, since).allowed:
+        if _decide_now(profiles, profile, t, plays, since, adjust).allowed:
             return decision._replace(next_allowed=t)
     return decision

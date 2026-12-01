@@ -11,11 +11,15 @@ never undoes the owner's changes. Nothing at the cabinet writes them.
         Print {"enforce": bool, "profiles": {...}, "from_admin": bool,
         "scores": [{"game", "title", "score", "holder", "holder_name"}]} as JSON,
         and while enforce is on "usage": how much each profile played each
-        game (arcade_profiles.usage.report).
+        game (arcade_profiles.usage.report), and "phone": the two parents
+        who can change a profile's time today from a phone, each
+        {"id", "label", "name", "pin_set"} (arcade_profiles.phone).
     python3 -m arcade_profiles.settings write < CHANGE_JSON
         CHANGE_JSON is any of {"enforce": bool}, {"profiles": {...}} and
         {"scores": {"<game>": "<profile id>" or null}} (who holds a high
-        score). It is checked first; a bad change writes nothing. Prints what
+        score) and {"phone": {"parents": [{"id": "owner"|"wife", "name",
+        "pin": "1234" or null to keep}]}} (the parents' phone PINs, kept
+        hashed). It is checked first; a bad change writes nothing. Prints what
         `show` prints, or {"error": "..."} and exits 1.
 """
 
@@ -88,7 +92,9 @@ def show(directory=None, default=None):
            'from_admin': any(os.path.exists(os.path.join(directory, n)) for n in (CABINET, PROFILES)),
            'scores': scores.rows(directory, profiles)}
     if out['enforce']:
+        from . import phone
         out['usage'] = usage.report(usage.read(directory), profiles)
+        out['phone'] = phone.parents_public(directory)
     return out
 
 
@@ -101,20 +107,31 @@ def _write_json(path, data):
 
 
 def write(change, directory=None):
-    from . import scores
+    from . import phone, scores
     directory = directory or state_dir()
-    if not isinstance(change, dict) or not change or set(change) - {'enforce', 'profiles', 'scores'}:
-        raise SettingsError('a change is any of {"enforce": true|false}, {"profiles": {...}} '
-                            'and {"scores": {...}}')
+    if (not isinstance(change, dict) or not change
+            or set(change) - {'enforce', 'profiles', 'scores', 'phone'}):
+        raise SettingsError('a change is any of {"enforce": true|false}, {"profiles": {...}}, '
+                            '{"scores": {...}} and {"phone": {"parents": [...]}}')
     if 'enforce' in change and not isinstance(change['enforce'], bool):
         raise SettingsError('enforce must be true or false')
     profiles = check_profiles(change['profiles']) if 'profiles' in change else None
+    if 'phone' in change:
+        try:
+            phone.check_parents(change['phone'])
+        except phone.PhoneError as e:
+            raise SettingsError(str(e))
     if 'scores' in change:
         try:
             scores.assign(directory, change['scores'], profiles or load_profiles(directory))
         except scores.ScoreError as e:
             raise SettingsError(str(e))
     os.makedirs(directory, exist_ok=True)
+    if 'phone' in change:
+        try:
+            phone.set_parents(directory, change['phone'])
+        except phone.PhoneError as e:
+            raise SettingsError(str(e))
     if 'profiles' in change:
         _write_json(os.path.join(directory, PROFILES), change['profiles'])
     if 'enforce' in change:
