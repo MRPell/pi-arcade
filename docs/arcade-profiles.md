@@ -50,6 +50,8 @@ cabinet can change them.
 Rules, checked when the sign-in screen loads:
 
 - A combo is up to 8 inputs pressed one after another: joystick directions, buttons 1–6, Start.
+  The admin names the buttons by the letter on the panel: 1 A, 2 B, 3 X, 4 Y, 5 L, 6 R
+  (top row Y X L, bottom row B A R); `profiles.json` keeps the numbers.
 - Coin is never part of a combo. On the sign-in screen, Coin starts the combo again.
 - No combo may be the start of another, since a combo signs in the moment it is complete.
 
@@ -349,7 +351,7 @@ The admin page shows what the cabinet has and changes it:
 
 - **Profile enforcement**: turn `arcade-profiles.enforce` on or off.
 - **Profiles**: each profile's name, combo (pressed into the page with the
-  cabinet's inputs), play hours (weekdays, weekends, or one day different) and
+  cabinet's inputs, buttons named A B X Y L R as printed on the panel), play hours (weekdays, weekends, or one day different) and
   time limit (minutes per day, week or N days, with rollover). Add a player or
   remove one. **Save to cabinet** checks the change first; a combo that clashes,
   hours that end before they start, a missing owner or the like is refused with
