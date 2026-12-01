@@ -107,10 +107,10 @@ a phone on the home wifi, without the owner's computer. Open
 `http://retropie.local:8090/` on the phone and sign in with your own PIN; the
 phone stays signed in for 30 days (Sign out on the page ends it).
 
-- **Give** +15, +30 or +60 minutes for today: at most 60 extra minutes per
+- **Give** +5, +15, +30 or +60 minutes for today: at most 60 extra minutes per
   profile per day (Q-9). Unused extra time ends at midnight; the next day the
   profile has its usual limit.
-- **Take** 15, 30 or 60 minutes off today. A take never goes below the time
+- **Take** 5, 15, 30 or 60 minutes off today. A take never goes below the time
   already played: with 10 minutes left, taking 30 takes 10. It ends at
   midnight.
 - **Pause** a profile: it cannot start a game until a parent resumes it, and a

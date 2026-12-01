@@ -174,6 +174,15 @@ class SimPhoneTest(SimPhoneBase):
         self.next_day()
         self.assertEqual(self.left('theo'), 60 * 60)     # his usual hour, not 90 minutes
 
+    def test_a_parent_gives_and_takes_five_minutes(self):
+        p = self.signed_in_phone(MATT_PIN)
+        status, body = p.call('/api/grant', {'profile': 'theo', 'minutes': 5})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.left('theo'), 65 * 60)
+        status, body = p.call('/api/take', {'profile': 'theo', 'minutes': 5})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.left('theo'), 60 * 60)
+
     def test_ac25_the_owners_wife_grants_with_her_own_pin(self):
         p = self.signed_in_phone(MOM_PIN)
         status, body = p.call('/api/status')

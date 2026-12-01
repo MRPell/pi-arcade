@@ -40,7 +40,7 @@
            background: color-mix(in srgb, var(--pause) 18%, transparent); color: var(--pause); }
   .meta { color: var(--muted); font-size: 14px; margin-top: 4px; }
   .acts { margin-top: 12px; display: grid; gap: 8px; }
-  .acts .group { display: grid; grid-template-columns: 4.2em repeat(3, 1fr); gap: 6px; align-items: center; }
+  .acts .group { display: grid; grid-template-columns: 4.2em repeat(4, 1fr); gap: 6px; align-items: center; }
   .acts .label { color: var(--muted); font-size: 14px; }
   .acts .pause { width: 100%; }
   form { display: grid; gap: 12px; }
@@ -182,14 +182,14 @@
       give.className = 'group';
       var gl = document.createElement('span'); gl.className = 'label'; gl.textContent = 'Give';
       give.append(gl);
-      [15, 30, 60].forEach(function (m) {
+      [5, 15, 30, 60].forEach(function (m) {
         give.append(btn('+' + m, '', m > p.extra_room, function () { act('grant', p.id, m); }));
       });
       var take = document.createElement('div');
       take.className = 'group';
       var tl = document.createElement('span'); tl.className = 'label'; tl.textContent = 'Take';
       take.append(tl);
-      [15, 30, 60].forEach(function (m) {
+      [5, 15, 30, 60].forEach(function (m) {
         take.append(btn('−' + m, '', p.left < 1, function () { act('take', p.id, m); }));
       });
       acts.append(give, take);
