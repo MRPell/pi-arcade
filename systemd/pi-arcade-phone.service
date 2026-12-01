@@ -1,0 +1,19 @@
+[Unit]
+Description=Pi Arcade parents' phone page (arcade profiles)
+Documentation=https://github.com/MRPell/pi-arcade/blob/main/docs/arcade-profiles.md
+After=network.target
+
+# Answers only while arcade-profiles.enforce is on (a 404 otherwise), and only
+# to addresses on the home network.
+[Service]
+Type=simple
+User=pi
+Environment=PYTHONPATH=/home/pi/pi-arcade/src
+ExecStart=/usr/bin/python3 -m arcade_profiles.phone --port 8090
+Restart=on-failure
+RestartSec=5s
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+{
+  "_comment": "Simulator only (make sim): the parents' phone PINs its cabinet starts with. Never deployed to the Pi as settings; on the cabinet the owner sets the PINs from the admin (make admin), which keeps them hashed.",
+  "parents": [
+    { "id": "owner", "name": "Matt", "pin": "1234" },
+    { "id": "wife",  "name": "Mom",  "pin": "5678" }
+  ]
+}

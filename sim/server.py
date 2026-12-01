@@ -16,6 +16,9 @@ changes them there, and a power-cycle keeps them. The stand-in games' hiscore
 saves (hi/), the high-score holders (scores.json) and the saved games
 (roms/ beside the ROMs, the owner's; saves/<profile>/, everyone else's) live
 there too.
+GET/POST /phone/...  the parents' phone page (arcade_profiles.phone) for this
+                  simulated cabinet, on its clock; sign in with a PIN from
+                  config/phone.dev.json
 POST /api/clock   simulator only: {"set": "YYYY-MM-DDTHH:MM"} sets the wall
                   clock, {"advance": seconds} lets time pass, {"synced": bool}
                   says whether network time has set the clock
@@ -35,6 +38,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from arcade_profiles import settings  # noqa: E402
+from arcade_profiles.phone import PhoneApp  # noqa: E402
 from arcade_profiles.flag import enforce_enabled  # noqa: E402
 from sim.cabinet_sim import CabinetSim, SimClock  # noqa: E402
 
@@ -59,7 +63,32 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length') or 0)
         return json.loads(self.rfile.read(length).decode() or '{}') if length else {}
 
+    def _phone(self, method):
+        """The cabinet's phone page, as a phone on the home wifi reaches it."""
+        srv = self.server
+        if self.path == '/phone':
+            self.send_response(301)
+            self.send_header('Location', '/phone/')
+            self.end_headers()
+            return
+        length = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(length) if length else b''
+        with srv.lock:
+            srv.sim.tick()
+            status, ctype, data, headers = srv.phone.handle(
+                method, self.path[len('/phone'):], self.headers, body, self.client_address[0])
+        self.send_response(status)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(data)))
+        for key, value in headers:
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
+        if self.path == '/phone' or self.path.startswith('/phone/'):
+            return self._phone('GET')
         if self.path in ('/', '/index.html'):
             with open(PAGE, 'rb') as f:
                 data = f.read()
@@ -79,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         srv = self.server
+        if self.path.startswith('/phone/'):
+            return self._phone('POST')
         if self.path == '/api/input':
             body = self._body()
             if body.get('input') not in INPUTS or not isinstance(body.get('pressed'), bool):
@@ -121,11 +152,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json({'error': 'not found'}, 404)
 
 
-def fresh_cabinet(state_dir, cabinet_config, profiles_path):
+PHONE_DEV = os.path.join(REPO, 'config', 'phone.dev.json')
+
+
+def fresh_cabinet(state_dir, cabinet_config, profiles_path, phone_path=PHONE_DEV):
     """The simulated cabinet's disk at the start of a run: the given flag and
-    profiles as its settings, no one signed in, no play recorded, no high
+    profiles as its settings, the dev parents' phone PINs, no one signed in,
+    no play recorded, no time given, taken or paused from a phone, no high
     scores and no saved games."""
-    for name in ('usage.json', 'session.json', 'scores.json', 'hi', 'roms', 'saves'):
+    for name in ('usage.json', 'session.json', 'scores.json', 'hi', 'roms', 'saves',
+                 'adjust.json', 'phone.json', 'phone-signins.json'):
         path = os.path.join(state_dir, name)
         if os.path.isdir(path):
             shutil.rmtree(path)
@@ -133,7 +169,10 @@ def fresh_cabinet(state_dir, cabinet_config, profiles_path):
             os.remove(path)
     with open(profiles_path) as f:
         profiles = json.load(f)
-    settings.write({'enforce': enforce_enabled(cabinet_config), 'profiles': profiles}, state_dir)
+    with open(phone_path) as f:
+        parents = json.load(f)
+    settings.write({'enforce': enforce_enabled(cabinet_config), 'profiles': profiles,
+                    'phone': {'parents': parents['parents']}}, state_dir)
 
 
 def make_server(port, cabinet_config, profiles_path, state_dir, host='127.0.0.1', clock=None):
@@ -144,6 +183,11 @@ def make_server(port, cabinet_config, profiles_path, state_dir, host='127.0.0.1'
     httpd.state_dir = state_dir
     httpd.boot = lambda: CabinetSim(state_dir, httpd.clock)
     httpd.sim = httpd.boot()
+
+    def plays():
+        ledger = httpd.sim.ledger
+        return (ledger.plays(), ledger.since) if ledger else ([], None)
+    httpd.phone = PhoneApp(state_dir, wall=lambda: httpd.sim.clock.wall(), plays=plays)
     return httpd
 
 

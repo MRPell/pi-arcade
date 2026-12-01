@@ -150,6 +150,8 @@
     <table id="usage"><tr><td>?</td></tr></table>
     <p>Setting the clock earlier than a game already played makes it untrusted (only the owner plays), as on the cabinet. To start over, clear the record.</p>
     <div class="row"><button type="button" id="reset-usage">Clear play record and power-cycle</button></div>
+    <h2>Parents' phone page</h2>
+    <p>The cabinet's page for a phone on the home wifi: <a href="/phone/" target="_blank" rel="noopener">/phone/</a>. PINs <kbd>1234</kbd> (Matt, owner) and <kbd>5678</kbd> (Mom, owner's wife). Give or take minutes for today, pause or resume a profile; the play time above follows at once. Flag off, it is a 404.</p>
     <h2>High scores (scores.json)</h2>
     <table id="scores"><tr><td>?</td></tr></table>
     <p>The stand-in games save a new top score when they exit, as MAME does; the cabinet credits it to whoever was signed in. Leave the sign-in screen for 30 s to see the high scores rotate.</p>
@@ -316,7 +318,8 @@
         var tr = el('tr');
         tr.append(el('td', null, u.name),
                   el('td', null, mins(u.used) + ' used ' + u.period + ', ' +
-                     (u.left == null ? 'no limit' : mins(u.left) + ' left')));
+                     (u.left == null ? 'no limit' : mins(u.left) + ' left') +
+                     (u.paused ? ', paused' : '')));
         usage.append(tr);
       });
     }

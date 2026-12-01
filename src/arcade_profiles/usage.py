@@ -83,6 +83,11 @@ class Ledger:
             out.append({k: o.get(k) for k in PLAY_FIELDS})
         return out
 
+    def adjustments(self):
+        """A parent's changes from a phone, beside this ledger (arcade_profiles.adjust)."""
+        from . import adjust
+        return adjust.read(os.path.dirname(self.path))
+
     def latest_start(self):
         starts = [p['start'] for p in self.plays()]
         return max(starts) if starts else None

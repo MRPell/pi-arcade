@@ -273,6 +273,18 @@ for event in start stop; do
   fi
 done
 
+# The parents' phone page (extra time, take time, pause): a small web server
+# on port 8090 for phones on the home wifi. It answers only while
+# arcade-profiles.enforce is on, so with the flag off nothing is served.
+PHONE_SERVICE="pi-arcade-phone"
+log "Installing the parents' phone page service..."
+cp "$REPO_DIR/systemd/$PHONE_SERVICE.service" "/etc/systemd/system/$PHONE_SERVICE.service"
+systemctl daemon-reload
+systemctl enable "$PHONE_SERVICE"
+systemctl restart "$PHONE_SERVICE"
+systemctl is-active "$PHONE_SERVICE" >/dev/null && log "  phone page active" \
+  || log "  phone page FAILED — check: journalctl -u $PHONE_SERVICE"
+
 # ------------------------------------------------------------------ #
 # 8. Done
 # ------------------------------------------------------------------ #

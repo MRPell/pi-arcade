@@ -10,8 +10,9 @@ computer (M-3), the high-score screen with score owners (M-4), the launch
 checks for turning it on at the real cabinet (M-5, see Launch below), quick
 switch and who is playing (M-7), the screen saver with scores and guide (M-8),
 the usage view in the admin (M-9), idle sign-out (M-10), saves per
-profile (M-11), and the fixes for the switch flash, the bar in games and the
-lost save state (M-12, below).
+profile (M-11), the fixes for the switch flash, the bar in games and the
+lost save state (M-12, below), and the parents' phone page: extra time, take
+time away, pause and resume (M-13, M-15).
 
 ## The flag
 
@@ -96,6 +97,41 @@ Change them from the admin (below). A change applies to the next game, and to
 a game already running within 15 seconds: raised, it plays on; lowered below
 what was already played, it stops with "Time is up" and the time played
 still counts.
+
+## From a parent's phone (M-13, M-15)
+
+The owner and the owner's wife can change a profile's time **for today** from
+a phone on the home wifi, without the owner's computer. Open
+`http://retropie.local:8090/` on the phone and sign in with your own PIN; the
+phone stays signed in for 30 days (Sign out on the page ends it).
+
+- **Give** +15, +30 or +60 minutes for today: at most 60 extra minutes per
+  profile per day (Q-9). Unused extra time ends at midnight; the next day the
+  profile has its usual limit.
+- **Take** 15, 30 or 60 minutes off today. A take never goes below the time
+  already played: with 10 minutes left, taking 30 takes 10. It ends at
+  midnight.
+- **Pause** a profile: it cannot start a game until a parent resumes it, and a
+  game it is playing is stopped within 15 seconds ("Play is paused"; the time
+  played still counts). A pause lasts across midnight until **Resume**. While
+  a player is paused, Guest cannot play either (as when a player's time is used
+  up).
+- A game already running follows a change within 15 seconds: extra time lets it
+  play on, time taken shortens it.
+- The owner's own account cannot be given, reduced or paused from a phone.
+- Nothing else can be changed from a phone: profiles, combos, hours and limits
+  stay in the admin (MH-1).
+
+Who can: only a phone signed in with one of the two parents' PINs, set in the
+admin on the owner's computer (Parents' phones). PINs are 4 to 8 digits, kept
+hashed on the cabinet, and the two must differ, so each change records which
+parent made it (`/home/pi/.pi-arcade/adjust.json`). Five wrong PINs within 10
+minutes lock signing in for 10 minutes. Changing a parent's PIN signs that
+parent's phones out. The page answers only addresses on the home network.
+
+The page is served by the `pi-arcade-phone` service (port 8090), which
+`make install` sets up. With `arcade-profiles.enforce` off it serves nothing
+(every request is a 404), and nothing at the cabinet changes.
 
 ## At the cabinet
 
@@ -328,6 +364,10 @@ The admin page shows what the cabinet has and changes it:
   runcommand starts, named from EmulationStation's gamelist, else
   `config/hiscores.json`, else the ROM's file name. Plays recorded before games
   were named show as Unknown game. Read only; the cabinet shows no such view.
+- **Parents' phones** (only while enforcement is on): the names and PINs of
+  the two parents who can use the phone page (you, and your wife). A PIN field
+  left empty keeps the PIN set; **Save phone PINs** saves both at once. The
+  section says the address to open on the phone.
 
 It reaches the cabinet over SSH (the computer needs passwordless SSH to the
 Pi) and runs `python3 -m arcade_profiles.settings` there, which checks the
@@ -384,6 +424,8 @@ the flag is off; step 4 is the switch.
      play at the wrong time. The fix it prints is
      `sudo timedatectl set-timezone <yours>`, run on the cabinet (`make ssh`).
    - **high scores**: the MAME saves it found and their top scores.
+   - **phone page**: the `pi-arcade-phone` service is running, and whether
+     both parents' PINs are set (set them in the admin, Parents' phones).
    - **profiles / flag**: what the cabinet will use, and whether the flag is on.
    Run it again until nothing fails.
 4. `make admin`, open http://127.0.0.1:21010 and turn **Profile enforcement**
@@ -418,6 +460,14 @@ sync off and on, and shows each profile's time used and left. It starts at the
 real time with a fresh, empty play record each run. Setting the clock earlier
 than a game already played makes the clock untrusted (only the owner plays),
 as on the cabinet; **Clear play record and power-cycle** starts over.
+
+Parents' phone page: http://127.0.0.1:21000/phone/ is the cabinet's phone page
+for the simulated cabinet, on its clock (a phone-width browser window shows it
+as a phone would). Sign in with `1234` (Matt, the owner) or `5678` (Mom, the
+owner's wife), from `config/phone.dev.json`; each start of `make sim` resets
+them and forgets every grant, take and pause. The side panel's time left
+follows a change at once. With `make sim-flag-off` the page is a 404.
+`make admin-sim` shows and changes the two PINs under Parents' phones.
 
 Screen saver: Button 2 on the game list goes back to the home page, and Coin
 there launches the screen saver. Flag on (`make sim`) it rotates the high

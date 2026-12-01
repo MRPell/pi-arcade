@@ -32,7 +32,7 @@ def clock_trusted(synced, wall, ledger):
 def check(profiles, profile, wall, ledger, synced):
     """The rules' decision for starting a game at wall (epoch seconds)."""
     return decide(profiles, profile, dt.datetime.fromtimestamp(wall), ledger.plays(),
-                  ledger.since, clock_trusted(synced, wall, ledger))
+                  ledger.since, clock_trusted(synced, wall, ledger), ledger.adjustments())
 
 
 def play_seconds(decision, wall):
@@ -46,7 +46,9 @@ def refresh_limit(profiles, ledger, wall, mono):
     """Hold the running game to its profile's hours and time as they are now,
     so a change the owner makes mid-game applies to it (M-3). A limit lowered
     below what was already played stops the game at once, and that time still
-    counts. A profile the owner removed stops its game at once."""
+    counts. A profile the owner removed, or a parent paused from a phone,
+    stops its game at once; time a parent gives or takes from a phone
+    lengthens or shortens it."""
     o = ledger.open
     if not o:
         return
@@ -60,8 +62,12 @@ def refresh_limit(profiles, ledger, wall, mono):
     if profile.role == 'owner':
         o['limit'] = None
         return
+    adjust = ledger.adjustments()
+    if adjust.paused(profile.id):
+        o['limit'] = played
+        return
     start = dt.datetime.fromtimestamp(o['start'])
-    by_time = remaining_seconds(profile, start, ledger.data['plays'], ledger.since)
+    by_time = remaining_seconds(profile, start, ledger.data['plays'], ledger.since, adjust)
     window = window_at(profile.limits, dt.datetime.fromtimestamp(wall))
     by_hours = elapsed if window is None else elapsed + window[1].timestamp() - wall
     o['limit'] = max(played, min(by_time, by_hours))
@@ -104,7 +110,7 @@ def period_text(limits):
     return 'these %d days' % limits.days
 
 
-def _hours_today(profile, now):
+def hours_today(profile, now):
     ranges = profile.limits.hours[now.weekday()]
     if not ranges:
         return '%s has no play hours today' % profile.name
@@ -127,11 +133,16 @@ def reason_lines(owner_name, decision, now):
     if decision.reason == 'clock':
         return ['The clock is not set yet, so only %s can play.' % owner_name,
                 'It sets itself from the network; check the cable.']
+    if decision.reason == 'paused':
+        return ["A parent paused %s's play." % p.name, 'Ask a parent to resume it.']
     if decision.reason == 'hours':
-        return [_hours_today(p, now), _next(decision, now)]
+        return [hours_today(p, now), _next(decision, now)]
     if decision.reason == 'used_up':
         return ["%s's %d min for %s are used up" % (p.name, p.limits.minutes, period_text(p.limits)),
                 _next(decision, now)]
+    if decision.reason == 'guest_paused':
+        return ['A parent paused %s,' % decision.blocker.name,
+                'so no one can play as %s now' % p.name, 'Ask a parent to resume it.']
     if decision.reason == 'guest_blocked':
         b = decision.blocker
         return ["%s's time for %s is used up," % (b.name, period_text(b.limits)),
@@ -163,7 +174,8 @@ def removed_screen(session):
 
 
 TITLES = {'clock': 'Only the owner can play now', 'hours': 'Not play time',
-          'used_up': 'Time is used up', 'guest_blocked': 'Guest play is paused'}
+          'used_up': 'Time is used up', 'guest_blocked': 'Guest play is paused',
+          'paused': 'Play is paused', 'guest_paused': 'Guest play is paused'}
 
 
 def _owner_name(profiles):
@@ -205,7 +217,11 @@ def timeup_screen(profiles, profile, ledger, wall, synced):
     """Shown when a game was stopped because its time ran out."""
     now = dt.datetime.fromtimestamp(wall)
     decision = check(profiles, profile, wall, ledger, synced)
-    left = remaining_seconds(profile, now, ledger.plays(), ledger.since)
+    if decision.reason == 'paused':
+        return {'view': 'timeup', 'title': TITLES['paused'],
+                'lines': reason_lines(_owner_name(profiles), decision, now)
+                + ['', 'The game was stopped.', 'Press any button']}
+    left = remaining_seconds(profile, now, ledger.plays(), ledger.since, ledger.adjustments())
     if left is not None and left < 60:
         first = "%s's %d min for %s are used up" % (
             profile.name, profile.limits.minutes, period_text(profile.limits))
@@ -222,6 +238,7 @@ def usage_summary(profiles, ledger, wall):
     """Per profile: time used and left this period (simulator side panel)."""
     now = dt.datetime.fromtimestamp(wall)
     plays = ledger.plays()
+    adjust = ledger.adjustments()
     out = []
     for p in profiles:
         if p.role == 'owner':
@@ -232,6 +249,6 @@ def usage_summary(profiles, ledger, wall):
         used = sum(x['seconds'] for x in plays
                    if x['profile'] == p.id and start.timestamp() <= x['start'] < end.timestamp())
         out.append({'id': p.id, 'name': p.name, 'used': used,
-                    'left': remaining_seconds(p, now, plays, ledger.since),
-                    'period': period_text(p.limits)})
+                    'left': remaining_seconds(p, now, plays, ledger.since, adjust),
+                    'period': period_text(p.limits), 'paused': bool(adjust.paused(p.id))})
     return out

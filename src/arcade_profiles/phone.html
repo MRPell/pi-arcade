@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arcade time</title>
+<style>
+  :root {
+    --bg: #f4f4f6; --card: #fff; --ink: #18181b; --muted: #6b6b76; --line: #e2e2e8;
+    --accent: #2457d6; --accent-ink: #fff; --good: #17803d; --warn: #b42318; --pause: #8a5a00;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111114; --card: #1c1c21; --ink: #f2f2f5; --muted: #a0a0ab; --line: #2e2e36;
+      --accent: #6d95ff; --accent-ink: #0b1020; --good: #5fd28a; --warn: #ff8a80; --pause: #f0b44c;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto;
+         padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  h1 { font-size: 22px; margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+           border-radius: 10px; padding: 10px 12px; min-height: 44px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; min-height: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 18px; margin: 0; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .left { font-size: 15px; font-weight: 600; }
+  .left.none { color: var(--warn); }
+  .badge { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+           background: color-mix(in srgb, var(--pause) 18%, transparent); color: var(--pause); }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .acts { margin-top: 12px; display: grid; gap: 8px; }
+  .acts .group { display: grid; grid-template-columns: 4.2em repeat(3, 1fr); gap: 6px; align-items: center; }
+  .acts .label { color: var(--muted); font-size: 14px; }
+  .acts .pause { width: 100%; }
+  form { display: grid; gap: 12px; }
+  input { font: inherit; font-size: 24px; letter-spacing: .3em; text-align: center; padding: 12px;
+          border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); width: 100%; }
+  .msg { padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 15px; }
+  .msg.ok { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .msg.err { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Arcade time</h1><div class="sub" id="today"></div></div>
+    <div class="sub" id="who"></div>
+  </header>
+  <div id="msg" class="msg" hidden></div>
+
+  <section id="signin" hidden>
+    <div class="card">
+      <form id="signin-form">
+        <label for="pin">Your parent PIN</label>
+        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]*" maxlength="8">
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="profiles" hidden></section>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var busy = false;
+
+  function show(text, ok) {
+    var m = $('msg');
+    m.hidden = !text;
+    m.textContent = text || '';
+    m.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  function call(method, path, body) {
+    return fetch(path, {
+      method: method, credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        data._status = r.status; return data;
+      });
+    });
+  }
+
+  function signedOut() {
+    $('signin').hidden = false;
+    $('profiles').hidden = true;
+    $('who').textContent = '';
+  }
+
+  function btn(text, cls, disabled, onclick) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    if (cls) b.className = cls;
+    b.disabled = !!disabled;
+    b.onclick = onclick;
+    return b;
+  }
+
+  function act(action, profile, minutes) {
+    if (busy) return;
+    busy = true;
+    var body = { profile: profile };
+    if (minutes) body.minutes = minutes;
+    call('POST', 'api/' + action, body).then(function (data) {
+      busy = false;
+      if (data._status === 401) { signedOut(); show(data.error); return; }
+      if (data.error) { show(data.error); return; }
+      show(data.message, true);
+      render(data);
+    }, function () { busy = false; show('Could not reach the cabinet.'); });
+  }
+
+  function render(data) {
+    $('today').textContent = data.today;
+    $('who').innerHTML = '';
+    $('who').append(data.parent + ' · ');
+    $('who').append(btn('Sign out', 'link', false, function () {
+      call('POST', 'api/signout').then(function () { show(''); signedOut(); });
+    }));
+    $('signin').hidden = true;
+    var list = $('profiles');
+    list.hidden = false;
+    list.innerHTML = '';
+    data.profiles.forEach(function (p) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.profile = p.id;
+      var top = document.createElement('div');
+      top.className = 'row';
+      var h = document.createElement('h2');
+      h.textContent = p.name;
+      top.append(h);
+      var left = document.createElement('span');
+      left.className = 'left' + (!p.owner && p.left < 60 ? ' none' : '');
+      left.textContent = p.text;
+      top.append(left);
+      card.append(top);
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      if (p.owner) {
+        meta.textContent = "The owner's account can't be changed from a phone.";
+        card.append(meta);
+        list.append(card);
+        return;
+      }
+      var bits = [p.hours];
+      if (p.extra_today) bits.push('+' + p.extra_today + ' min given today');
+      if (p.taken_today) bits.push(p.taken_today + ' min taken today');
+      meta.textContent = bits.join(' · ');
+      if (p.paused) {
+        var badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'Paused by ' + p.paused_by;
+        meta.prepend(badge, document.createElement('br'));
+      }
+      card.append(meta);
+
+      var acts = document.createElement('div');
+      acts.className = 'acts';
+      var give = document.createElement('div');
+      give.className = 'group';
+      var gl = document.createElement('span'); gl.className = 'label'; gl.textContent = 'Give';
+      give.append(gl);
+      [15, 30, 60].forEach(function (m) {
+        give.append(btn('+' + m, '', m > p.extra_room, function () { act('grant', p.id, m); }));
+      });
+      var take = document.createElement('div');
+      take.className = 'group';
+      var tl = document.createElement('span'); tl.className = 'label'; tl.textContent = 'Take';
+      take.append(tl);
+      [15, 30, 60].forEach(function (m) {
+        take.append(btn('−' + m, '', p.left < 1, function () { act('take', p.id, m); }));
+      });
+      acts.append(give, take);
+      acts.append(p.paused
+        ? btn('Resume ' + p.name, 'primary pause', false, function () { act('resume', p.id); })
+        : btn('Pause ' + p.name, 'pause', false, function () { act('pause', p.id); }));
+      if (p.extra_room <= 0) {
+        var note = document.createElement('div');
+        note.className = 'meta';
+        note.textContent = 'Already given the most extra time for today (' + data.max_extra + ' min).';
+        acts.append(note);
+      }
+      card.append(acts);
+      list.append(card);
+    });
+  }
+
+  function refresh() {
+    if (busy) return;
+    call('GET', 'api/status').then(function (data) {
+      if (data._status === 401) { signedOut(); return; }
+      if (data.error) { show(data.error); return; }
+      render(data);
+    }, function () { show('Could not reach the cabinet.'); });
+  }
+
+  $('signin-form').onsubmit = function (e) {
+    e.preventDefault();
+    call('POST', 'api/signin', { pin: $('pin').value }).then(function (data) {
+      $('pin').value = '';
+      if (data.error) { show(data.error); return; }
+      show('');
+      render(data);
+    }, function () { show('Could not reach the cabinet.'); });
+  };
+
+  refresh();
+  setInterval(refresh, 15000);
+})();
+</script>
+</body>
+</html>
