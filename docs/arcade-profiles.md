@@ -50,7 +50,7 @@ cabinet can change them.
 Rules, checked when the sign-in screen loads:
 
 - A combo is up to 8 inputs pressed one after another: joystick directions, buttons 1–6, Start.
-  The admin names the buttons by the letter on the panel: 1 A, 2 B, 3 X, 4 Y, 5 L, 6 R
+  The admin names the buttons by the letter on the panel: 1 Y, 2 X, 3 L, 4 B, 5 A, 6 R
   (top row Y X L, bottom row B A R); `profiles.json` keeps the numbers.
 - Coin is never part of a combo. On the sign-in screen, Coin starts the combo again.
 - No combo may be the start of another, since a combo signs in the moment it is complete.
