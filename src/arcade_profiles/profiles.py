@@ -15,9 +15,11 @@ BUTTONS = ('1', '2', '3', '4', '5', '6')
 # Coin clears a half-entered combo.
 COMBO_INPUTS = DIRECTIONS + BUTTONS + ('start',)
 # Combos store buttons by number, as the GPIO pin map names them; the admin
-# shows the letter printed on the panel (top row Y X L, bottom row B A R).
+# shows the letter printed on the panel: top row Y X L is Buttons 1 2 3, bottom
+# row B A R is Buttons 4 5 6 (the RetroArch autoconfig maps them the same way;
+# gpio_map.json's RetroPad notes do not match the panel).
 COMBO_INPUT_LABELS = {'up': '\u2191 Up', 'down': '\u2193 Down', 'left': '\u2190 Left', 'right': '\u2192 Right',
-                      '1': 'A', '2': 'B', '3': 'X', '4': 'Y', '5': 'L', '6': 'R', 'start': 'Start'}
+                      '1': 'Y', '2': 'X', '3': 'L', '4': 'B', '5': 'A', '6': 'R', 'start': 'Start'}
 ROLES = ('owner', 'player', 'guest')
 MAX_COMBO = 8
 
