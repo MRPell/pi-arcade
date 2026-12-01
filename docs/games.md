@@ -168,6 +168,8 @@ Copy these `.zip` files to `/home/pi/RetroPie/roms/mame-libretro/` on the Pi. Do
 
 This setup uses **lr-mame2003-plus** (MAME version ~0.78). ROMs must match this version. If a game doesn't load, the ROM set version is likely mismatched. The MAME 0.78 ROM set is the correct target.
 
+The exception is a game whose ROM set only matches a newer core. `scripts/install.sh` pins those one by one in `ROM_EMULATORS`. For example, `mvsc.zip` (Marvel vs. Capcom) is a modern CPS2 set that MAME 0.78 refuses (`mvcux.03d NOT FOUND`), so it runs on `lr-fbneo`.
+
 - [mame2003-plus compatibility list](https://docs.libretro.com/library/mame_2003_plus/)
 - [MAME free/legal ROMs](https://www.mamedev.org/roms/)
 
