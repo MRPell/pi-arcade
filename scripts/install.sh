@@ -118,6 +118,21 @@ for system in "${!SYSTEM_DEFAULTS[@]}"; do
   fi
 done
 
+# Per-game cores. mvsc.zip is a modern CPS2 set (decrypted with a .key file);
+# MAME 0.78 wants the old XOR-table set and refuses it, but FBNeo's mvsc
+# matches it ROM for ROM. Keys are <system>_<rom name>, as runcommand reads them.
+declare -A ROM_EMULATORS=(
+  [mame-libretro_mvsc]=lr-fbneo
+)
+rom_emulators_cfg=/opt/retropie/configs/all/emulators.cfg
+touch "$rom_emulators_cfg"
+chown pi:pi "$rom_emulators_cfg"
+for rom_key in "${!ROM_EMULATORS[@]}"; do
+  log "Pinning $rom_key to ${ROM_EMULATORS[$rom_key]}"
+  sed -i "/^${rom_key} = /d" "$rom_emulators_cfg"
+  echo "${rom_key} = \"${ROM_EMULATORS[$rom_key]}\"" >> "$rom_emulators_cfg"
+done
+
 # ------------------------------------------------------------------ #
 # 5. ROM directories
 # ------------------------------------------------------------------ #
