@@ -124,6 +124,12 @@ done
 declare -A ROM_EMULATORS=(
   [mame-libretro_mvsc]=lr-fbneo
 )
+# runcommand looks a pin up in the system's own emulators.cfg; RetroPie only
+# lists lr-fbneo under arcade/fba, so mame-libretro needs its own entry or the
+# launch command comes out empty.
+mame_emulators_cfg=/opt/retropie/configs/mame-libretro/emulators.cfg
+sed -i '/^lr-fbneo = /d' "$mame_emulators_cfg"
+echo 'lr-fbneo = "/opt/retropie/emulators/retroarch/bin/retroarch -L /opt/retropie/libretrocores/lr-fbneo/fbneo_libretro.so --config /opt/retropie/configs/mame-libretro/retroarch.cfg %ROM%"' >> "$mame_emulators_cfg"
 rom_emulators_cfg=/opt/retropie/configs/all/emulators.cfg
 touch "$rom_emulators_cfg"
 chown pi:pi "$rom_emulators_cfg"
