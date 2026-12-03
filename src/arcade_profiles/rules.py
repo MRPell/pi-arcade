@@ -26,6 +26,10 @@ A parent's changes from a phone (arcade_profiles.adjust, passed as adjust)
 apply on top: extra minutes and minutes taken off count on their own day
 only, and a paused profile cannot start a game until resumed. A guest cannot
 play while any player is paused either, as while a player's time is used up.
+
+During a free session (also from a phone) play counts against nobody's time,
+so a profile with none left, and the guest beside a used-up player, may play
+until it ends. Hours and pauses still apply.
 """
 
 import datetime as dt
@@ -40,8 +44,8 @@ SEARCH_DAYS = 60
 WEEK_ANCHOR = dt.date(2024, 1, 1)  # a Monday
 
 Limits = namedtuple('Limits', 'hours minutes days anchor rollover')
-Decision = namedtuple('Decision', 'allowed reason profile blocker until next_allowed')
-Decision.__new__.__defaults__ = (None, None, None, None)
+Decision = namedtuple('Decision', 'allowed reason profile blocker until next_allowed free')
+Decision.__new__.__defaults__ = (None, None, None, None, None)
 
 _RANGE = re.compile(r'^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$')
 _PER_DAYS = re.compile(r'^(\d+) days$')
@@ -128,12 +132,21 @@ def period_bounds(limits, now):
     return start, start + dt.timedelta(days=limits.days)
 
 
-def _used(pid, plays, start, end):
+def counted_seconds(play, adjust=None):
+    """The part of a play that counts against its profile's time."""
+    if adjust is None:
+        return play['seconds']
+    free = adjust.free_seconds(play['start'], play['start'] + play['seconds'])
+    return max(0, play['seconds'] - free)
+
+
+def used_seconds(pid, plays, start, end, adjust=None):
     lo, hi = start.timestamp(), end.timestamp()
-    return sum(p['seconds'] for p in plays if p['profile'] == pid and lo <= p['start'] < hi)
+    return sum(counted_seconds(p, adjust) for p in plays
+               if p['profile'] == pid and lo <= p['start'] < hi)
 
 
-def allowance_seconds(profile, now, plays, since):
+def allowance_seconds(profile, now, plays, since, adjust=None):
     limits = profile.limits
     base = limits.minutes * 60
     if not limits.rollover:
@@ -143,7 +156,7 @@ def allowance_seconds(profile, now, plays, since):
     # Only a period that was counted can leave time over.
     if since is None or start.timestamp() <= since:
         return base
-    return base + max(0, base - _used(profile.id, plays, prev, start))
+    return base + max(0, base - used_seconds(profile.id, plays, prev, start, adjust))
 
 
 def _extra_seconds(profile, now, plays, since, adjust, start):
@@ -151,14 +164,14 @@ def _extra_seconds(profile, now, plays, since, adjust, start):
     earlier day in this period only what was played beyond the period's
     allowance that day, since unused extra time ends at midnight."""
     today = now.date()
-    allowance = allowance_seconds(profile, now, plays, since)
+    allowance = allowance_seconds(profile, now, plays, since, adjust)
     counted = 0
     day = start.date()
     while day < today:
         extra = adjust.extra(profile.id, day)
         if extra:
             day_end = dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
-            over = _used(profile.id, plays, start, day_end) - allowance - counted
+            over = used_seconds(profile.id, plays, start, day_end, adjust) - allowance - counted
             counted += min(extra, max(0, over))
         day += dt.timedelta(days=1)
     return counted + adjust.extra(profile.id, today)
@@ -169,11 +182,33 @@ def remaining_seconds(profile, now, plays, since, adjust=None):
     if profile.role == 'owner':
         return None
     start, end = period_bounds(profile.limits, now)
-    left = allowance_seconds(profile, now, plays, since) - _used(profile.id, plays, start, end)
+    left = (allowance_seconds(profile, now, plays, since, adjust)
+            - used_seconds(profile.id, plays, start, end, adjust))
     if adjust is not None:
         left += (_extra_seconds(profile, now, plays, since, adjust, start)
                  - adjust.taken(profile.id, now.date()))
     return max(0, left)
+
+
+def playable_seconds(profiles, profile, now, plays, since, adjust=None):
+    """How long a game started at now could run on time alone (not hours):
+    the time left, which free sessions do not use up. The guest has none of
+    its own while a player's is used up. Not for the owner."""
+    left = remaining_seconds(profile, now, plays, since, adjust)
+    if profile.role == 'guest' and any(
+            p.role == 'player' and remaining_seconds(p, now, plays, since, adjust) < MIN_START_SECONDS
+            for p in profiles):
+        left = 0
+    if adjust is None:
+        return left
+    begin = at = now.timestamp()
+    for start, end in adjust.free_spans(begin):
+        counted = max(0, start - at)
+        if left < counted:
+            break
+        left -= counted
+        at = max(at, end)
+    return at + left - begin
 
 
 def window_at(limits, now):
@@ -192,16 +227,22 @@ def _decide_now(profiles, profile, now, plays, since, adjust=None):
     window = window_at(profile.limits, now)
     if window is None:
         return Decision(False, 'hours', profile)
-    left = remaining_seconds(profile, now, plays, since, adjust)
-    if left < MIN_START_SECONDS:
+    free = adjust.free_now(now.timestamp()) if adjust is not None else None
+    if free is None and remaining_seconds(profile, now, plays, since, adjust) < MIN_START_SECONDS:
         return Decision(False, 'used_up', profile)
     if profile.role == 'guest':
         for p in profiles:
-            if p.role == 'player' and adjust is not None and adjust.paused(p.id):
+            if p.role != 'player':
+                continue
+            if adjust is not None and adjust.paused(p.id):
                 return Decision(False, 'guest_paused', profile, blocker=p)
-            if p.role == 'player' and remaining_seconds(p, now, plays, since, adjust) < MIN_START_SECONDS:
+            if free is None and remaining_seconds(p, now, plays, since, adjust) < MIN_START_SECONDS:
                 return Decision(False, 'guest_blocked', profile, blocker=p)
-    return Decision(True, None, profile, until=min(now + dt.timedelta(seconds=left), window[1]))
+    seconds = playable_seconds(profiles, profile, now, plays, since, adjust)
+    if seconds < MIN_START_SECONDS:
+        return Decision(False, 'used_up', profile)      # a free session about to end
+    return Decision(True, None, profile, until=min(now + dt.timedelta(seconds=seconds), window[1]),
+                    free=free and dt.datetime.fromtimestamp(free['end']))
 
 
 def _candidates(profiles, profile, now):

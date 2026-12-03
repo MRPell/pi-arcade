@@ -7,7 +7,8 @@ both refuse, count and stop play the same way and show the same words.
 import datetime as dt
 import subprocess
 
-from .rules import decide, period_bounds, remaining_seconds, window_at
+from .rules import (decide, period_bounds, playable_seconds, remaining_seconds, used_seconds,
+                    window_at)
 
 DISMISS_SECONDS = 10.0   # a refusal or time-up screen stays this long, or until a button
 
@@ -48,7 +49,7 @@ def refresh_limit(profiles, ledger, wall, mono):
     below what was already played stops the game at once, and that time still
     counts. A profile the owner removed, or a parent paused from a phone,
     stops its game at once; time a parent gives or takes from a phone
-    lengthens or shortens it."""
+    lengthens or shortens it, and so does a free session starting or ending."""
     o = ledger.open
     if not o:
         return
@@ -67,7 +68,7 @@ def refresh_limit(profiles, ledger, wall, mono):
         o['limit'] = played
         return
     start = dt.datetime.fromtimestamp(o['start'])
-    by_time = remaining_seconds(profile, start, ledger.data['plays'], ledger.since, adjust)
+    by_time = playable_seconds(profiles, profile, start, ledger.data['plays'], ledger.since, adjust)
     window = window_at(profile.limits, dt.datetime.fromtimestamp(wall))
     by_hours = elapsed if window is None else elapsed + window[1].timestamp() - wall
     o['limit'] = max(played, min(by_time, by_hours))
@@ -194,6 +195,8 @@ def status_lines(profiles, decision, wall):
     now = dt.datetime.fromtimestamp(wall)
     if decision.allowed and decision.until is None:
         return ['No time limit']
+    if decision.allowed and decision.free:
+        return ['Free session: time not counted (play until %s)' % clock_time(decision.until)]
     if decision.allowed:
         return ['Time left: %s (play until %s)' % (
             minutes_text(play_seconds(decision, wall)), clock_time(decision.until))]
@@ -222,7 +225,8 @@ def timeup_screen(profiles, profile, ledger, wall, synced):
                 'lines': reason_lines(_owner_name(profiles), decision, now)
                 + ['', 'The game was stopped.', 'Press any button']}
     left = remaining_seconds(profile, now, ledger.plays(), ledger.since, ledger.adjustments())
-    if left is not None and left < 60:
+    free = ledger.adjustments().free_now(wall)
+    if left is not None and left < 60 and not free:
         first = "%s's %d min for %s are used up" % (
             profile.name, profile.limits.minutes, period_text(profile.limits))
     else:
@@ -246,8 +250,7 @@ def usage_summary(profiles, ledger, wall):
             out.append({'id': p.id, 'name': p.name, 'used': used, 'left': None, 'period': 'all time'})
             continue
         start, end = period_bounds(p.limits, now)
-        used = sum(x['seconds'] for x in plays
-                   if x['profile'] == p.id and start.timestamp() <= x['start'] < end.timestamp())
+        used = used_seconds(p.id, plays, start, end, adjust)
         out.append({'id': p.id, 'name': p.name, 'used': used,
                     'left': remaining_seconds(p, now, plays, ledger.since, adjust),
                     'period': period_text(p.limits), 'paused': bool(adjust.paused(p.id))})

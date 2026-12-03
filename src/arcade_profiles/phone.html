@@ -43,6 +43,8 @@
   .acts .group { display: grid; grid-template-columns: 4.2em repeat(4, 1fr); gap: 6px; align-items: center; }
   .acts .label { color: var(--muted); font-size: 14px; }
   .acts .pause { width: 100%; }
+  .card.free.on { border-color: var(--good); }
+  .card.free.on .left { color: var(--good); }
   form { display: grid; gap: 12px; }
   input { font: inherit; font-size: 24px; letter-spacing: .3em; text-align: center; padding: 12px;
           border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); width: 100%; }
@@ -114,7 +116,8 @@
   function act(action, profile, minutes) {
     if (busy) return;
     busy = true;
-    var body = { profile: profile };
+    var body = {};
+    if (profile) body.profile = profile;
     if (minutes) body.minutes = minutes;
     call('POST', 'api/' + action, body).then(function (data) {
       busy = false;
@@ -123,6 +126,38 @@
       show(data.message, true);
       render(data);
     }, function () { busy = false; show('Could not reach the cabinet.'); });
+  }
+
+  function freeCard(free) {
+    var card = document.createElement('div');
+    card.className = 'card free' + (free ? ' on' : '');
+    var top = document.createElement('div');
+    top.className = 'row';
+    var h = document.createElement('h2');
+    h.textContent = 'Free session';
+    var state = document.createElement('span');
+    state.className = 'left';
+    state.textContent = free ? 'On until ' + free.until : 'Off';
+    top.append(h, state);
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = (free ? 'Started by ' + free.by + '. ' : '') +
+      "Play counts against nobody's time. Play hours and pauses still apply.";
+    var acts = document.createElement('div');
+    acts.className = 'acts';
+    var group = document.createElement('div');
+    group.className = 'group';
+    var label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = free ? 'Reset to' : 'Start';
+    group.append(label);
+    [[30, '30 m'], [60, '1 h'], [120, '2 h'], [240, '4 h']].forEach(function (o) {
+      group.append(btn(o[1], '', false, function () { act('free', null, o[0]); }));
+    });
+    acts.append(group);
+    if (free) acts.append(btn('End free session', 'primary pause', false, function () { act('free-end'); }));
+    card.append(top, meta, acts);
+    return card;
   }
 
   function render(data) {
@@ -142,6 +177,7 @@
     var list = $('profiles');
     list.hidden = false;
     list.innerHTML = '';
+    list.append(freeCard(data.free));
     data.profiles.forEach(function (p) {
       var card = document.createElement('div');
       card.className = 'card';

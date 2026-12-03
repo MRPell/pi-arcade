@@ -12,7 +12,7 @@ switch and who is playing (M-7), the screen saver with scores and guide (M-8),
 the usage view in the admin (M-9), idle sign-out (M-10), saves per
 profile (M-11), the fixes for the switch flash, the bar in games and the
 lost save state (M-12, below), and the parents' phone page: extra time, take
-time away, pause and resume (M-13, M-15).
+time away, pause and resume (M-13, M-15), with free sessions.
 
 ## The flag
 
@@ -121,6 +121,13 @@ phone stays signed in for 30 days (Sign out on the page ends it).
 - A game already running follows a change within 15 seconds: extra time lets it
   play on, time taken shortens it.
 - The owner's own account cannot be given, reduced or paused from a phone.
+- **Free session** (at the top of the page): start one for 30 minutes, 1, 2 or
+  4 hours, and while it runs, play counts against nobody's time limit, daily,
+  weekly or rolled over. A profile with no time left, and Guest beside a
+  used-up player, can play until it ends. A game running as it ends goes on
+  with whatever time the profile has left, else stops. Choosing a length again
+  sets a new end from now; **End free session** ends it at once. Play hours and
+  pauses still apply, and the time still shows in the owner's usage view.
 - Everything else (profiles, combos, hours, limits, high scores, enforcement,
   the PINs) is in the admin, which the owner can also open from the phone:
   see below.
@@ -481,7 +488,7 @@ Parents' phone page: http://127.0.0.1:21000/phone/ is the cabinet's phone page
 for the simulated cabinet, on its clock (a phone-width browser window shows it
 as a phone would). Sign in with `1234` (Matt, the owner) or `5678` (Mom, the
 owner's wife), from `config/phone.dev.json`; each start of `make sim` resets
-them and forgets every grant, take and pause. The side panel's time left
+them and forgets every grant, take, pause and free session. The side panel's time left
 follows a change at once. With `make sim-flag-off` the page is a 404.
 `make admin-sim` shows and changes the two PINs under Parents' phones.
 
