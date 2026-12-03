@@ -2,8 +2,9 @@
 on the home wifi.
 
 The owner and the owner's wife, each with their own PIN, can give a profile
-extra minutes for today (up to 60 a day), take minutes off today, and pause
-or resume a profile's play, never for the owner's own account
+extra minutes for today (up to 60 a day), take minutes off today, pause or
+resume a profile's play, never for the owner's own account, and start or end
+a free session, when play counts against nobody's time
 (arcade_profiles.adjust, Q-9, DEC-3). Profiles, combos, hours, limits and
 the two PINs (`set_parents`, through arcade_profiles.settings) are the
 admin's, on the owner's computer and, for the owner's PIN only, at /admin/
@@ -25,6 +26,8 @@ POST /api/grant    {"profile": "theo", "minutes": 30}
 POST /api/take     {"profile": "theo", "minutes": 30}
 POST /api/pause    {"profile": "theo"}
 POST /api/resume   {"profile": "theo"}
+POST /api/free     {"minutes": 60}          a free session from now, up to 240
+POST /api/free-end
 
 The owner also has the whole admin here (the page admin/index.html, as on
 the owner's computer), at /admin/, signed in with the owner's PIN only. It
@@ -321,7 +324,7 @@ class PhoneApp:
         if method == 'POST' and action == 'signout':
             sign_out(self.directory, token)
             return self._json({'signed_out': True}, headers=[('Set-Cookie', SIGNOUT_COOKIE)])
-        if method == 'POST' and action in ('grant', 'take', 'pause', 'resume'):
+        if method == 'POST' and action in ('grant', 'take', 'pause', 'resume', 'free', 'free-end'):
             try:
                 message = self.change(action, parent, request)
             except adjust.AdjustError as e:
@@ -410,11 +413,18 @@ class PhoneApp:
                                  adjust.read(self.directory))
 
     def change(self, action, parent, request):
-        profiles = settings.load_profiles(self.directory)
-        profile = self._profile(profiles, request.get('profile'))
         wall = self.wall()
         minutes = request.get('minutes')
         by = parent['name']
+        if action == 'free':
+            adjust.start_free(self.directory, minutes, by, wall)
+            return 'Free session until %s. Play counts against nobody\'s time.' % play.clock_time(
+                dt.datetime.fromtimestamp(wall + minutes * 60))
+        if action == 'free-end':
+            adjust.end_free(self.directory, by, wall)
+            return 'Ended the free session. Play counts again.'
+        profiles = settings.load_profiles(self.directory)
+        profile = self._profile(profiles, request.get('profile'))
         if action == 'grant':
             adjust.grant(self.directory, profile, minutes, by, wall)
             return 'Gave %s %d extra min for today. %s left.' % (
@@ -454,7 +464,10 @@ class PhoneApp:
                        extra_room=(adjust.MAX_EXTRA_MINUTES * 60 - extra) // 60,
                        taken_today=adj.taken(p.id, now.date()) // 60)
             rows.append(row)
-        return {'parent': parent and parent['name'], 'admin': bool(parent) and parent['id'] == 'owner',
+        free = adj.free_now(wall)
+        if free:
+            free = {'until': play.clock_time(dt.datetime.fromtimestamp(free['end'])), 'by': free['by']}
+        return {'free': free, 'parent': parent and parent['name'], 'admin': bool(parent) and parent['id'] == 'owner',
                 'today': '%s, %s' % (now.strftime('%a %d %b'), play.clock_time(now)),
                 'max_extra': adjust.MAX_EXTRA_MINUTES, 'profiles': rows}
 
