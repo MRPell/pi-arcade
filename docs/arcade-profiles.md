@@ -123,11 +123,16 @@ phone stays signed in for 30 days (Sign out on the page ends it).
 - The owner's own account cannot be given, reduced or paused from a phone.
 - **Free session** (at the top of the page): start one for 30 minutes, 1, 2 or
   4 hours, and while it runs, play counts against nobody's time limit, daily,
-  weekly or rolled over. A profile with no time left, and Guest beside a
-  used-up player, can play until it ends. A game running as it ends goes on
-  with whatever time the profile has left, else stops. Choosing a length again
-  sets a new end from now; **End free session** ends it at once. Play hours and
-  pauses still apply, and the time still shows in the owner's usage view.
+  weekly or rolled over, and play hours do not apply (M-16, DEC-4). Anyone,
+  Guest included, can play until it ends: a profile with no time left, Guest
+  beside a used-up player, and anyone outside their play hours, at 9:00 pm or
+  on a day with none. The cabinet says "Free session: time not counted". A
+  game running as it ends goes on until the end of the profile's hours, so it
+  stops at once when they are already over, and with whatever time the
+  profile has left, else stops; the next start outside the hours is refused
+  as usual. Choosing a length again sets a new end from now; **End free
+  session** ends it at once. Pauses still apply, and the time still shows in
+  the owner's usage view.
 - Everything else (profiles, combos, hours, limits, high scores, enforcement,
   the PINs) is in the admin, which the owner can also open from the phone:
   see below.

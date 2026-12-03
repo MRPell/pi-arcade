@@ -27,9 +27,11 @@ apply on top: extra minutes and minutes taken off count on their own day
 only, and a paused profile cannot start a game until resumed. A guest cannot
 play while any player is paused either, as while a player's time is used up.
 
-During a free session (also from a phone) play counts against nobody's time,
-so a profile with none left, and the guest beside a used-up player, may play
-until it ends. Hours and pauses still apply.
+During a free session (also from a phone) play counts against nobody's time
+and play hours do not apply, so anyone, the guest included, may play until it
+ends, even outside their hours or with no time left. Pauses still apply
+(DEC-4). Once it ends, a game still running stops at the end of the
+profile's hours, so at once when they are already over.
 """
 
 import datetime as dt
@@ -221,11 +223,33 @@ def window_at(limits, now):
     return None
 
 
+def hours_end(limits, now, adjust=None):
+    """When play allowed at now by the hours or a free session must stop on
+    their account: the end of the play window now is in, carried on by any
+    free session running then, and on through the window or session that one
+    reaches. None if neither covers now."""
+    window = window_at(limits, now)
+    free = adjust.free_now(now.timestamp()) if adjust is not None else None
+    if window is None and free is None:
+        return None
+    end = window[1] if window is not None else dt.datetime.fromtimestamp(free['end'])
+    # Each step moves end strictly later, and sessions are finite, so this stops.
+    while adjust is not None:
+        free = adjust.free_now(end.timestamp())
+        if free is None:
+            break
+        end = dt.datetime.fromtimestamp(free['end'])
+        window = window_at(limits, end)
+        if window is not None:
+            end = window[1]
+    return end
+
+
 # -- the decision ------------------------------------------------------- #
 
 def _decide_now(profiles, profile, now, plays, since, adjust=None):
-    window = window_at(profile.limits, now)
-    if window is None:
+    stop = hours_end(profile.limits, now, adjust)
+    if stop is None:
         return Decision(False, 'hours', profile)
     free = adjust.free_now(now.timestamp()) if adjust is not None else None
     if free is None and remaining_seconds(profile, now, plays, since, adjust) < MIN_START_SECONDS:
@@ -241,7 +265,7 @@ def _decide_now(profiles, profile, now, plays, since, adjust=None):
     seconds = playable_seconds(profiles, profile, now, plays, since, adjust)
     if seconds < MIN_START_SECONDS:
         return Decision(False, 'used_up', profile)      # a free session about to end
-    return Decision(True, None, profile, until=min(now + dt.timedelta(seconds=seconds), window[1]),
+    return Decision(True, None, profile, until=min(now + dt.timedelta(seconds=seconds), stop),
                     free=free and dt.datetime.fromtimestamp(free['end']))
 
 
