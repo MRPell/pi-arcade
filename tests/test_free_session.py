@@ -15,10 +15,12 @@ from test_phone import COMBOS, MATT_PIN, MOM_PIN, Phone, SimPhoneBase  # noqa: E
 
 from arcade_profiles import adjust, play  # noqa: E402
 from arcade_profiles.profiles import load_profiles, parse_profiles  # noqa: E402
-from arcade_profiles.rules import remaining_seconds  # noqa: E402
+from arcade_profiles.rules import decide, remaining_seconds  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(__file__), '..')
 PROFILES = load_profiles(os.path.join(REPO, 'config', 'profiles.json'))
+BY_ID = {p.id: p for p in PROFILES}
+FRI_9PM = dt.datetime(2026, 11, 27, 21, 0)   # past every profile's hours (3pm-8pm)
 
 
 class FreeSessionTest(SimPhoneBase):
@@ -181,6 +183,155 @@ class FreeSessionRulesTest(unittest.TestCase):
                                             'end': last.timestamp() + 3600, 'by': 'Matt'}]})
         since = dt.datetime(2026, 11, 1).timestamp()
         self.assertEqual(remaining_seconds(theo, now, plays, since, adj), 2 * 3600)
+
+
+class FreeSessionHoursTest(FreeSessionTest):
+    """AC-29 (DEC-4): a free session lifts play hours for everyone, Guest
+    included, but not a pause; once it ends, a running game stops at the end
+    of the profile's hours."""
+
+    def at(self, hour, minute=0):
+        self.clock.set_wall(dt.datetime(2026, 11, 27, hour, minute).timestamp())
+
+    def screen(self):
+        with self.httpd.lock:
+            return self.sim.state()['screen']
+
+    def test_ac29_play_outside_the_hours_in_a_free_session(self):
+        self.at(21)
+        p = self.signed_in_phone()
+        self.free(p, 60)
+        self.tap(*COMBOS['theo'])
+        self.assertIn('Free session: time not counted (play until 10:00 pm)', self.screen()['lines'])
+        self.tap('start')
+        self.assertEqual(self.start_game(), 'game')
+        self.assertEqual(self.run_for(30), 'game')
+        self.assertEqual(self.left('theo'), 60 * 60)         # no profile's time is used
+        self.assertEqual(self.left('john'), 60 * 60)
+        self.assertEqual(self.left('guest'), 30 * 60)
+        self.assertEqual(self.run_for(29), 'game')
+        self.assertEqual(self.run_for(2), 'timeup')          # the session ended at 10 pm
+        screen = self.screen()
+        self.assertEqual(screen['title'], 'Time is up')
+        self.assertIn("Theo's play hours are over", screen['lines'])
+        self.assertIn('Next play: tomorrow at 9:00 am', screen['lines'])
+        self.assertEqual(self.left('theo'), 60 * 60)
+        self.to_menu()
+        self.assertEqual(self.start_game(), 'refused')       # as in AC-2
+        screen = self.screen()
+        self.assertEqual(screen['title'], 'Not play time')
+        self.assertIn('Next play: tomorrow at 9:00 am', screen['lines'])
+
+    def test_ac29_ending_the_session_early_stops_the_game_outside_the_hours(self):
+        self.at(21)
+        p = self.signed_in_phone()
+        self.free(p, 120)
+        self.sign_in_at_cabinet('theo')
+        self.assertEqual(self.start_game(), 'game')
+        self.assertEqual(self.run_for(10), 'game')
+        self.end_free(p)
+        self.assertEqual(self.run_for(0), 'timeup')          # at the cabinet's next check
+        self.assertIn("Theo's play hours are over", self.screen()['lines'])
+        self.assertEqual(self.left('theo'), 60 * 60)
+
+    def test_a_session_ending_inside_the_hours_plays_on_to_their_end(self):
+        self.at(19)
+        self.free(self.signed_in_phone(), 30)                # 7:00 to 7:30 pm
+        self.sign_in_at_cabinet('theo')
+        self.assertEqual(self.start_game(), 'game')
+        self.assertEqual(self.run_for(59), 'game')           # 7:59 pm: counted since 7:30
+        self.assertEqual(self.run_for(2), 'timeup')          # hours end at 8 pm
+        self.assertIn("Theo's play hours are over", self.screen()['lines'])
+        self.assertEqual(self.left('theo'), 30 * 60)
+
+    def test_a_session_reaching_past_the_hours_plays_on_to_its_end(self):
+        self.at(19, 30)
+        self.free(self.signed_in_phone(), 60)                # 7:30 to 8:30 pm
+        self.sign_in_at_cabinet('theo')
+        self.assertEqual(self.start_game(), 'game')
+        self.assertEqual(self.run_for(59), 'game')
+        self.assertEqual(self.run_for(2), 'timeup')
+        self.assertEqual(self.left('theo'), 60 * 60)
+
+    def test_ac29_guest_plays_outside_the_hours_too(self):
+        self.at(21)
+        self.free(self.signed_in_phone(), 30)
+        self.sign_in_at_cabinet('guest')
+        self.assertEqual(self.start_game(), 'game')
+        self.assertEqual(self.run_for(29), 'game')
+        self.assertEqual(self.run_for(2), 'timeup')
+        self.assertEqual(self.left('guest'), 30 * 60)
+
+    def test_ac29_a_paused_player_still_cannot_play_outside_the_hours(self):
+        self.at(21)
+        p = self.signed_in_phone()
+        self.free(p, 60)
+        p.call('/api/pause', {'profile': 'theo'})
+        self.sign_in_at_cabinet('theo')
+        self.assertEqual(self.start_game(), 'refused')
+        self.assertEqual(self.screen()['title'], 'Play is paused')
+
+    def test_a_pause_still_stops_a_free_game_outside_the_hours(self):
+        self.at(21)
+        p = self.signed_in_phone()
+        self.free(p, 60)
+        self.sign_in_at_cabinet('theo')
+        self.assertEqual(self.start_game(), 'game')
+        p.call('/api/pause', {'profile': 'theo'})
+        self.assertEqual(self.run_for(1), 'timeup')
+        self.assertEqual(self.screen()['title'], 'Play is paused')
+
+    def test_a_paused_player_still_stops_guest_outside_the_hours(self):
+        self.at(21)
+        p = self.signed_in_phone()
+        self.free(p, 60)
+        p.call('/api/pause', {'profile': 'john'})
+        self.sign_in_at_cabinet('guest')
+        self.assertEqual(self.start_game(), 'refused')
+
+    def test_the_phone_says_hours_do_not_apply(self):
+        status, page = self.signed_in_phone().call('/')
+        self.assertEqual(status, 200)
+        self.assertIn('Play hours do not apply; pauses still do.', page)
+
+
+class FreeSessionHoursRulesTest(unittest.TestCase):
+    def free(self, start, minutes):
+        return adjust.Adjustments({'free': [{'start': start.timestamp(),
+                                             'end': start.timestamp() + minutes * 60, 'by': 'Matt'}]})
+
+    def test_a_free_session_lifts_the_hours_until_it_ends(self):
+        d = decide(PROFILES, BY_ID['theo'], FRI_9PM, [], None, True, self.free(FRI_9PM, 60))
+        self.assertTrue(d.allowed)
+        self.assertEqual(d.until, dt.datetime(2026, 11, 27, 22, 0))
+
+    def test_a_day_with_no_hours_is_free_too(self):
+        raw = [{'id': p.id, 'name': p.name, 'role': p.role, 'combo': list(p.combo)} for p in PROFILES]
+        for r in raw:
+            if r['role'] != 'owner':
+                r['limits'] = {'hours': {'weekdays': []},
+                               'time': {'minutes': 60, 'per': 'day', 'rollover': False}}
+        profiles = parse_profiles({'profiles': raw})
+        john = next(p for p in profiles if p.id == 'john')
+        d = decide(profiles, john, FRI_9PM, [], None, True, self.free(FRI_9PM, 30))
+        self.assertTrue(d.allowed)
+        self.assertEqual(d.until, dt.datetime(2026, 11, 27, 21, 30))
+
+    def test_without_a_session_the_hours_hold(self):
+        d = decide(PROFILES, BY_ID['theo'], FRI_9PM, [], None, True, adjust.Adjustments())
+        self.assertFalse(d.allowed)
+        self.assertEqual(d.reason, 'hours')
+        self.assertEqual(d.next_allowed, dt.datetime(2026, 11, 28, 9, 0))
+
+    def test_a_past_session_does_not_lift_the_hours(self):
+        d = decide(PROFILES, BY_ID['theo'], FRI_9PM, [], None, True,
+                   self.free(FRI_9PM - dt.timedelta(hours=1), 30))
+        self.assertFalse(d.allowed)
+        self.assertEqual(d.reason, 'hours')
+
+    def test_the_clock_rule_still_holds(self):
+        d = decide(PROFILES, BY_ID['theo'], FRI_9PM, [], None, False, self.free(FRI_9PM, 60))
+        self.assertEqual(d.reason, 'clock')
 
 
 if __name__ == '__main__':

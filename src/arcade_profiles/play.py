@@ -7,8 +7,8 @@ both refuse, count and stop play the same way and show the same words.
 import datetime as dt
 import subprocess
 
-from .rules import (decide, period_bounds, playable_seconds, remaining_seconds, used_seconds,
-                    window_at)
+from .rules import (decide, hours_end, period_bounds, playable_seconds, remaining_seconds,
+                    used_seconds)
 
 DISMISS_SECONDS = 10.0   # a refusal or time-up screen stays this long, or until a button
 
@@ -49,7 +49,8 @@ def refresh_limit(profiles, ledger, wall, mono):
     below what was already played stops the game at once, and that time still
     counts. A profile the owner removed, or a parent paused from a phone,
     stops its game at once; time a parent gives or takes from a phone
-    lengthens or shortens it, and so does a free session starting or ending."""
+    lengthens or shortens it, and so does a free session starting or ending,
+    which also lifts the profile's hours while it runs."""
     o = ledger.open
     if not o:
         return
@@ -69,8 +70,14 @@ def refresh_limit(profiles, ledger, wall, mono):
         return
     start = dt.datetime.fromtimestamp(o['start'])
     by_time = playable_seconds(profiles, profile, start, ledger.data['plays'], ledger.since, adjust)
-    window = window_at(profile.limits, dt.datetime.fromtimestamp(wall))
-    by_hours = elapsed if window is None else elapsed + window[1].timestamp() - wall
+    stop = hours_end(profile.limits, dt.datetime.fromtimestamp(wall), adjust)
+    if stop is not None:
+        by_hours = elapsed + stop.timestamp() - wall
+    else:
+        # Past the hours: the game stops where they or a free session ended
+        # since it began, so play after a session's end is never counted.
+        stop = hours_end(profile.limits, start, adjust)
+        by_hours = elapsed if stop is None else min(elapsed, stop.timestamp() - o['start'])
     o['limit'] = max(played, min(by_time, by_hours))
 
 
