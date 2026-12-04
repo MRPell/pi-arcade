@@ -9,27 +9,23 @@ the file is there. Any button ends EmulationStation's screen saver and this
 one with it. With arcade-profiles.enforce off none of this runs: the screen
 saver dims the screen as before.
 
-The rotation: every high score (SCORE_SECONDS each, naming who holds it), then
-the next page of the cabinet guide (GUIDE_SECONDS), and round again, so the
-scores come back often and the whole guide shows over time (Q-6).
+The rotation: the table of every high score at once, naming who holds each
+(TABLE_SECONDS), then the next page of the cabinet guide (GUIDE_SECONDS), and
+round again, so the scores come back often and the whole guide shows over time
+(Q-6).
 """
 
-from .scores import score_text
+from .scores import table_lines, table_pages
 
 MARKER = 'screensaver'
-SCORE_SECONDS = 5.0
+TABLE_SECONDS = 30.0
 GUIDE_SECONDS = 10.0
 FOOTER = 'Press any button to return to the menu'
 
 
-def _score(row, index, count):
-    return {
-        'view': 'saver', 'kind': 'score', 'title': 'High scores',
-        'lines': [row['title'], score_text(row['score']),
-                  'Held by %s' % (row['holder_name'] or 'no profile'), '',
-                  '%d of %d' % (index + 1, count), FOOTER],
-        'card': dict(row),
-    }
+def _scores(score_rows, index):
+    return {'view': 'saver', 'kind': 'scores', 'title': 'High scores',
+            'lines': table_lines(score_rows, index, FOOTER)}
 
 
 def _guide(page, index, count):
@@ -46,15 +42,14 @@ def _guide(page, index, count):
 
 def screen(elapsed, score_rows, guide_pages):
     """What the screen saver shows elapsed seconds after it started."""
-    scores_len = len(score_rows) * SCORE_SECONDS
+    scores_len = len(table_pages(score_rows)) * TABLE_SECONDS
     cycle = scores_len + (GUIDE_SECONDS if guide_pages else 0)
     if not cycle:
         return {'view': 'saver', 'kind': 'empty', 'title': 'Pi Arcade',
                 'lines': ['No high scores yet', '', FOOTER]}
     rounds, into = divmod(max(0.0, elapsed), cycle)
     if into < scores_len:
-        index = int(into // SCORE_SECONDS)
-        return _score(score_rows[index], index, len(score_rows))
+        return _scores(score_rows, int(into // TABLE_SECONDS))
     index = int(rounds) % len(guide_pages)
     return _guide(guide_pages[index], index, len(guide_pages))
 

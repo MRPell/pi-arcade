@@ -476,7 +476,8 @@
           return el('option', { value: p.id, text: p.name, selected: p.id === r.holder });
         })));
       body.append(el('tr', { 'data-game': r.game }, [el('td', { text: r.title }),
-        el('td', { class: 'num', text: r.score.toLocaleString('en-US') }), el('td', {}, [sel])]));
+        el('td', { class: 'num', text: r.score.toLocaleString('en-US') +
+          (r.continues ? ' (+' + r.continues + ' coins)' : '') }), el('td', {}, [sel])]));
     });
     var n = $('score-note');
     n.replaceChildren();

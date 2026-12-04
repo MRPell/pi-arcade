@@ -1,9 +1,10 @@
 """High scores and who holds them (arcade-profiles M-4).
 
 The games keep their own high scores: the MAME core saves each game's table in
-its hi folder when the game exits. config/hiscores.json says where in those
-saves each game's top score is. The cabinet notes who holds each top score in
-STATE_DIR/scores.json:
+its hi or nvram folder when the game exits, the PC ports write their own score
+files, and a PlayStation game saves its records on its memory card.
+config/hiscores.json says where in those saves each top score is. The cabinet
+notes who holds each top score in STATE_DIR/scores.json:
 
     {"games": {"pacman": {"score": 12340, "holder": "theo", "set_at": 1764270000}}}
 
@@ -13,15 +14,18 @@ off. After a game (runcommand-onend.sh) a changed top score is credited to the
 profile that just played. The owner changes a holder from their computer
 (arcade_profiles.settings); nothing at the cabinet can.
 
-An idle sign-in screen rotates through the top scores (Attract).
+An idle sign-in screen shows every top score at once (Attract).
 """
 
 import contextlib
 import fcntl
+import glob
 import json
 import os
+import re
 from collections import namedtuple
 
+from .session import state_dir
 
 REPO_DIR = os.environ.get(
     'PI_ARCADE_DIR', os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
@@ -32,10 +36,16 @@ LOCK = 'scores.lock'
 # runcommand menu can switch a game to lr-mame2003-plus.
 DEFAULT_HI_DIRS = ('/home/pi/RetroPie/roms/mame-libretro/mame2003/hi',
                    '/home/pi/RetroPie/roms/mame-libretro/mame2003-plus/hi')
-ENCODINGS = ('bcd-le', 'tiles-le')
+# Numbers in a save: packed decimal (two digits a byte) with the lowest or the
+# highest byte first; a screen digit a byte, lowest first; a digit in the low
+# half of each byte, highest first (Williams CMOS); a plain binary number.
+NUMBERS = ('bcd-le', 'bcd-be', 'tiles-le', 'nibbles-be', 'uint-le')
+ENCODINGS = NUMBERS + ('psx-card', 'lbreakout2', 'spacecadet')
 TILE_BLANK = 0x24
+CARD_BLOCK = 8192                     # a PlayStation memory card is 16 of these
+CARD_FRAME = 128                      # block 0 is a directory of these
 
-Game = namedtuple('Game', 'rom title file offset length encoding')
+Game = namedtuple('Game', 'rom title file offset length encoding scale entries stride save continues')
 
 
 class ScoreError(ValueError):
@@ -50,36 +60,76 @@ def hi_dirs():
 
 
 def load_games(path=None):
-    """{rom: Game} from config/hiscores.json."""
+    """{id: Game} from config/hiscores.json."""
     with open(path or os.path.join(REPO_DIR, 'config', 'hiscores.json')) as f:
         raw = json.load(f)['games']
     games = {}
     for rom, g in raw.items():
         if g['encoding'] not in ENCODINGS:
             raise ScoreError('%s: encoding must be one of %s' % (rom, ', '.join(ENCODINGS)))
-        games[rom] = Game(rom, g['title'], g['file'], int(g['offset']), int(g['length']), g['encoding'])
+        length = int(g.get('length', 0))
+        games[rom] = Game(rom, g['title'], g['file'], int(g.get('offset', 0)), length, g['encoding'],
+                          int(g.get('scale', 1)), int(g.get('entries', 1)),
+                          int(g.get('stride', length)), g.get('save'), bool(g.get('continues')))
     return games
 
 
-def decode(game, data):
-    """The top score in a game's hiscore save, or None if it can't be read."""
-    raw = data[game.offset:game.offset + game.length]
-    if len(raw) != game.length:
-        return None
+def _number(encoding, raw):
+    if encoding == 'uint-le':
+        return int.from_bytes(raw, 'little')
+    if encoding in ('bcd-be', 'nibbles-be'):
+        raw = raw[::-1]
     digits = []                       # lowest first
     for byte in raw:
-        if game.encoding == 'bcd-le':
+        if encoding in ('bcd-le', 'bcd-be'):
             lo, hi = byte & 0x0F, byte >> 4
             if lo > 9 or hi > 9:
                 return None
             digits += [lo, hi]
         else:
-            if byte == TILE_BLANK:
+            if encoding == 'nibbles-be':
+                byte &= 0x0F
+            elif byte == TILE_BLANK:
                 byte = 0
             if byte > 9:
                 return None
             digits.append(byte)
     return sum(d * 10 ** i for i, d in enumerate(digits))
+
+
+def _card_save(save, data):
+    """The memory card block holding the save whose file name starts with save."""
+    for slot in range(1, 16):
+        frame = data[slot * CARD_FRAME:(slot + 1) * CARD_FRAME]
+        if frame[:1] == b'\x51' and frame[10:].startswith(save.encode('ascii')):
+            return data[slot * CARD_BLOCK:(slot + 1) * CARD_BLOCK]
+    return b''
+
+
+def decode(game, data):
+    """The top score in a game's save, or None if it can't be read."""
+    if game.encoding == 'lbreakout2':
+        # A header line, then name, level reached and score for each place.
+        lines = data.decode('latin-1').split('\n')
+        found = [int(v) for v in lines[3::3] if v.isdigit()]
+        return max(found) if lines[0] == '>>>LBreakout2' and found else None
+    if game.encoding == 'spacecadet':
+        # An empty place holds -999.
+        found = [int(v) for v in re.findall(rb'(?m)^\d+\.Score=(\d+)\s*$', data)]
+        return max(found) if found else None
+    encoding = game.encoding
+    if encoding == 'psx-card':
+        data, encoding = _card_save(game.save, data), 'uint-le'
+    found = []
+    # A table the game keeps out of order is searched for its best entry.
+    for i in range(game.entries):
+        start = game.offset + i * game.stride
+        raw = data[start:start + game.length]
+        if len(raw) == game.length:
+            value = _number(encoding, raw)
+            if value is not None:
+                found.append(value)
+    return max(found) * game.scale if found else None
 
 
 def max_score(game):
@@ -103,23 +153,48 @@ def encode(game, score, data=b''):
     return data[:game.offset] + raw + data[game.offset + game.length:]
 
 
+def save_paths(game, directory=None):
+    """Every file there is that may hold the game's top score. A MAME save is
+    named relative to a core's hi folder: in directory, or else in each of
+    hi_dirs(). A save outside MAME has a full path; given a directory (tests,
+    the simulator) it is looked for there by name. Each profile has its own
+    memory card (arcade_profiles.saves), so a card game has one per profile."""
+    if not os.path.isabs(game.file):
+        paths = [os.path.join(d, game.file) for d in ([directory] if directory else hi_dirs())]
+    else:
+        env = os.environ.get('PI_ARCADE_HISCORE_DIR')
+        dirs = [directory] if directory else env.split(os.pathsep) if env else []
+        name = os.path.basename(game.file)
+        paths = [os.path.join(d, name) for d in dirs] or [game.file]
+        if game.encoding == 'psx-card':
+            for root in dirs or [state_dir()]:
+                paths += glob.glob(os.path.join(glob.escape(root), 'saves', '*', 'psx',
+                                                glob.escape(name)))
+    return [p for p in paths if os.path.isfile(p)]
+
+
 def save_path(game, directory=None):
-    """The game's hiscore save: in directory, or else the one written last
-    in hi_dirs() (the core the game last ran on). None if there is none."""
-    paths = [os.path.join(d, game.file) for d in ([directory] if directory else hi_dirs())]
-    found = [p for p in paths if os.path.isfile(p)]
+    """The game's save written last (the core it last ran on). None if there is none."""
+    found = save_paths(game, directory)
     return max(found, key=os.path.getmtime) if found else None
 
 
-def read_top(game, directory=None):
-    path = save_path(game, directory)
-    if path is None:
-        return None
+def _read(game, path):
     try:
         with open(path, 'rb') as f:
             return decode(game, f.read())
     except OSError:
         return None
+
+
+def read_top(game, directory=None):
+    """The game's top score: for a memory card game the best on any profile's
+    card, otherwise what the save written last says. None if there is none."""
+    if game.encoding != 'psx-card':
+        path = save_path(game, directory)
+        return None if path is None else _read(game, path)
+    found = [v for v in (_read(game, p) for p in save_paths(game, directory)) if v is not None]
+    return max(found) if found else None
 
 
 # -- the board: who holds each top score ------------------------------------ #
@@ -201,9 +276,13 @@ def rows(directory, profiles, games=None):
         if rom not in games or not entry.get('score'):
             continue
         holder = entry.get('holder')
-        out.append({'game': rom, 'title': games[rom].title, 'score': entry['score'],
-                    'holder': holder if holder in names else None,
-                    'holder_name': names.get(holder)})
+        row = {'game': rom, 'title': games[rom].title, 'score': entry['score'],
+               'holder': holder if holder in names else None,
+               'holder_name': names.get(holder)}
+        if games[rom].continues:
+            # These games count the continues used in the score's last digit.
+            row['continues'] = entry['score'] % 10
+        out.append(row)
     return sorted(out, key=lambda r: r['title'])
 
 
@@ -211,14 +290,50 @@ def score_text(score):
     return '{:,}'.format(score)
 
 
-# -- the idle screen ------------------------------------------------------- #
+# -- every score at once ---------------------------------------------------- #
+
+# Lines of scores that fit the cabinet's screen; past that, a second column.
+TABLE_ROWS = 24
+COLUMN_GAP = '    '
+
+
+def _cell(row):
+    coins = row.get('continues')
+    return '%-21.21s %10s  %-8.8s %-8s' % (
+        row['title'], score_text(row['score']), row['holder_name'] or '-',
+        '+%d coins' % coins if coins else '')
+
+
+def table_pages(score_rows):
+    """Every score as pages of lines, a game's title, score, holder and extra
+    coins each: one column while they fit, then two side by side. The lines of
+    a page are one width, so centring them keeps the columns lined up."""
+    pages = []
+    for start in range(0, len(score_rows), 2 * TABLE_ROWS):
+        cells = [_cell(row) for row in score_rows[start:start + 2 * TABLE_ROWS]]
+        if len(cells) > TABLE_ROWS:
+            half = (len(cells) + 1) // 2
+            right = cells[half:] + [' ' * len(cells[0])]
+            cells = [a + COLUMN_GAP + b for a, b in zip(cells[:half], right)]
+        pages.append(cells)
+    return pages
+
+
+def table_lines(score_rows, index, footer):
+    """Page index of the table, ready for the screen, with how to leave."""
+    pages = table_pages(score_rows)
+    lines = list(pages[index])
+    if len(pages) > 1:
+        lines += ['', '%d of %d' % (index + 1, len(pages))]
+    return lines + ['', footer]
+
 
 class Attract:
-    """An idle sign-in screen turns into the high-score rotation, one game a
-    card. Any input brings sign-in back, and that input does nothing else."""
+    """An idle sign-in screen turns into the table of every high score. Any
+    input brings sign-in back, and that input does nothing else."""
 
     IDLE_SECONDS = 30.0
-    CARD_SECONDS = 5.0
+    PAGE_SECONDS = 10.0
 
     def __init__(self, now):
         self._last_input = now
@@ -244,18 +359,13 @@ class Attract:
         return self.active
 
     def screen(self, now, score_rows):
-        index = int((now - self._since) // self.CARD_SECONDS) % len(score_rows)
-        row = score_rows[index]
+        index = int((now - self._since) // self.PAGE_SECONDS) % len(table_pages(score_rows))
         return {
             'view': 'scores',
             'title': 'High scores',
-            'lines': [row['title'], score_text(row['score']),
-                      'Held by %s' % (row['holder_name'] or 'no profile'), '',
-                      '%d of %d' % (index + 1, len(score_rows)),
-                      'Press any button to sign in'],
+            'lines': table_lines(score_rows, index, 'Press any button to sign in'),
             'entered': 0,
             'message': None,
-            'card': dict(row),
         }
 
 

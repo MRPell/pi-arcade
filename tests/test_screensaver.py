@@ -106,37 +106,32 @@ class RotationTest(unittest.TestCase):
     def at(self, seconds, rows=SCORE_ROWS, pages=GUIDE):
         return screensaver.screen(seconds, rows, pages)
 
-    def test_every_high_score_then_the_next_guide_page(self):
+    def test_every_high_score_at_once_then_the_next_guide_page(self):
         first = self.at(0)
-        self.assertEqual(first['title'], 'High scores')
-        self.assertEqual(first['lines'][:3], ['Galaga', '2,000', 'Held by John'])
-        self.assertEqual(self.at(4.9)['lines'][0], 'Galaga')
-        self.assertEqual(self.at(5)['lines'][:3], ['Pac-Man', '300', 'Held by Theo'])
-        g = self.at(10)
+        self.assertEqual((first['title'], first['kind']), ('High scores', 'scores'))
+        self.assertRegex(first['lines'][0], r'^Galaga +2,000 +John')
+        self.assertRegex(first['lines'][1], r'^Pac-Man +300 +Theo')
+        self.assertEqual(self.at(29.9)['kind'], 'scores')
+        g = self.at(30)
         self.assertEqual(g['kind'], 'guide')
         self.assertEqual(g['title'], 'Cabinet guide: How to play')
         self.assertEqual(g['lines'][0], 'Page 0')
-        self.assertEqual(self.at(19.9)['lines'][0], 'Page 0')
-        self.assertEqual(self.at(20)['lines'][0], 'Galaga')      # scores again
-        self.assertEqual(self.at(30)['lines'][0], 'Page 1')      # then the next page
-        self.assertEqual(self.at(50)['lines'][0], 'Page 2')
-        self.assertEqual(self.at(70)['lines'][0], 'Page 0')
+        self.assertEqual(self.at(39.9)['lines'][0], 'Page 0')
+        self.assertEqual(self.at(40)['kind'], 'scores')           # scores again
+        self.assertEqual(self.at(70)['lines'][0], 'Page 1')       # then the next page
+        self.assertEqual(self.at(110)['lines'][0], 'Page 2')
+        self.assertEqual(self.at(150)['lines'][0], 'Page 0')
 
-    def test_every_card_says_how_to_leave(self):
-        for t in (0, 5, 10):
+    def test_every_screen_says_how_to_leave(self):
+        for t in (0, 30):
             self.assertEqual(self.at(t)['lines'][-1], FOOTER)
-
-    def test_a_score_no_profile_holds(self):
-        rows = [dict(SCORE_ROWS[0], holder=None, holder_name=None)]
-        self.assertEqual(self.at(0, rows)['lines'][2], 'Held by no profile')
 
     def test_no_high_scores_yet_shows_the_guide(self):
         self.assertEqual([self.at(t, [])['lines'][0] for t in (0, 10, 20)],
                          ['Page 0', 'Page 1', 'Page 2'])
 
-    def test_no_guide_shows_the_scores(self):
-        self.assertEqual([self.at(t, pages=[])['lines'][0] for t in (0, 5, 10)],
-                         ['Galaga', 'Pac-Man', 'Galaga'])
+    def test_no_guide_keeps_the_scores_up(self):
+        self.assertEqual([self.at(t, pages=[])['kind'] for t in (0, 30, 500)], ['scores'] * 3)
 
     def test_nothing_to_show_still_says_how_to_leave(self):
         s = self.at(0, [], [])
@@ -240,10 +235,9 @@ class SimScreenSaverTest(unittest.TestCase):
         self.tap('coin')                   # "launch screensaver" on the home page
         state = self.sim.state()
         self.assertEqual(state['view'], 'saver')
-        self.assertEqual(state['screen']['lines'][:3], ['Galaga', '3,000', 'Held by John'])
-        self.clock.advance(5)
-        self.assertEqual(self.sim.state()['screen']['lines'][:3], ['Pac-Man', '1,000', 'Held by Theo'])
-        self.clock.advance(5)
+        self.assertRegex(state['screen']['lines'][0], r'^Galaga +3,000 +John')
+        self.assertRegex(state['screen']['lines'][1], r'^Pac-Man +1,000 +Theo')
+        self.clock.advance(30)
         state = self.sim.state()
         self.assertEqual(state['screen']['kind'], 'guide')
         self.assertEqual(state['screen']['title'], 'Cabinet guide: What should I play?')
