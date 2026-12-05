@@ -196,6 +196,7 @@ class SimSwitchTest(unittest.TestCase):
     def hold_coin(self):
         self.sim.feed('coin', True)
         self.clock.advance(2.0)
+        self.sim.kept_playing()
         state = self.sim.state()
         self.sim.feed('coin', False)
         return state
@@ -204,6 +205,7 @@ class SimSwitchTest(unittest.TestCase):
         self.tap('1')
         self.assertEqual(self.sim.view, 'game')
         self.clock.advance(minutes * 60)
+        self.sim.kept_playing()
         self.sim.feed('coin', True)
         self.sim.feed('start', True)
         self.sim.feed('start', False)
@@ -239,12 +241,15 @@ class SimSwitchTest(unittest.TestCase):
         self.sign_in('theo')
         self.tap('1')
         self.clock.advance(3600)                 # Theo's hour runs out in the game
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'timeup')
         self.clock.advance(play.DISMISS_SECONDS)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'menu')
         self.tap('1')
         self.assertEqual(self.sim.view, 'refused')
         self.clock.advance(play.DISMISS_SECONDS)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'menu')
         self.hold_coin()
         self.sign_in('john')
@@ -266,6 +271,7 @@ class SimSwitchTest(unittest.TestCase):
         self.tap('1')
         self.sim.feed('coin', True)
         self.clock.advance(3.0)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'game')
         self.sim.feed('coin', False)
         self.assertEqual(self.session()['profile'], 'theo')
@@ -278,6 +284,7 @@ class SimSwitchTest(unittest.TestCase):
         self.sim.feed('start', True)            # game exits here, Coin still held
         self.sim.feed('start', False)
         self.clock.advance(3.0)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'menu')
         self.sim.feed('coin', False)
 

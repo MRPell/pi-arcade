@@ -120,6 +120,7 @@ class SimPhoneBase(unittest.TestCase):
     def play_minutes(self, minutes):
         self.assertEqual(self.start_game(), 'game')
         self.clock.advance(minutes * 60)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         if self.sim.view == 'game':
@@ -148,9 +149,11 @@ class SimPhoneTest(SimPhoneBase):
         self.assertEqual(self.sim.view, 'timeup')
         self.tap('1')
         self.clock.advance(2)
+        self.sim.kept_playing()
         self.tap('1')
         self.assertEqual(self.start_game(), 'refused')   # used up
         self.clock.advance(20)
+        self.sim.kept_playing()
 
         p = self.signed_in_phone(MATT_PIN)
         status, body = p.call('/api/grant', {'profile': 'theo', 'minutes': 30})
@@ -163,10 +166,12 @@ class SimPhoneTest(SimPhoneBase):
         self.assertEqual(self.sim.view, 'menu')
         self.assertEqual(self.start_game(), 'game')      # 30 more minutes today
         self.clock.advance(29 * 60)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'game')
         self.clock.advance(61)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'timeup')        # and then no more
@@ -222,13 +227,16 @@ class SimPhoneTest(SimPhoneBase):
         self.sign_in_at_cabinet('theo')
         self.assertEqual(self.start_game(), 'game')
         self.clock.advance(50 * 60)
+        self.sim.kept_playing()
         p = self.signed_in_phone()
         p.call('/api/grant', {'profile': 'theo', 'minutes': 30})
         self.clock.advance(20 * 60)                      # past his usual hour
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'game')
         self.clock.advance(21 * 60)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'timeup')
@@ -254,6 +262,7 @@ class SimPhoneTest(SimPhoneBase):
         with self.httpd.lock:
             self.assertEqual(self.sim.state()['view'], 'refused')
         self.clock.advance(11)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         with self.httpd.lock:
@@ -263,6 +272,7 @@ class SimPhoneTest(SimPhoneBase):
         self.assertEqual(status, 200, body)
         self.assertEqual(self.start_game(), 'game')      # plays again
         self.clock.advance(10 * 60 + 1)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'timeup')        # his 10 minutes
@@ -296,6 +306,7 @@ class SimPhoneTest(SimPhoneBase):
         self.sign_in_at_cabinet('theo')
         self.assertEqual(self.start_game(), 'game')
         self.clock.advance(5 * 60)
+        self.sim.kept_playing()
         p = self.signed_in_phone()
         p.call('/api/pause', {'profile': 'theo'})
         with self.httpd.lock:
@@ -308,13 +319,16 @@ class SimPhoneTest(SimPhoneBase):
         self.sign_in_at_cabinet('theo')
         self.assertEqual(self.start_game(), 'game')
         self.clock.advance(20 * 60)
+        self.sim.kept_playing()
         p = self.signed_in_phone()
         p.call('/api/take', {'profile': 'theo', 'minutes': 30})
         self.clock.advance(9 * 60)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'game')
         self.clock.advance(61)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'timeup')

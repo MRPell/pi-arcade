@@ -586,6 +586,66 @@ class AdminScoresTest(SimScoresTest):
         self.assertEqual({rom: after[rom] for rom in before}, before)
 
 
+class GuestNameTest(unittest.TestCase):
+    """A score a guest holds can carry the guest's own name, given in the admin."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.hi = os.path.join(self.dir, 'hi')
+        os.makedirs(self.hi)
+        self.profiles = settings.load_profiles(self.dir)
+        self.set_score(500)
+
+    def set_score(self, score, holder='guest'):
+        path = os.path.join(self.hi, GAMES['dkong'].file)
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+        except FileNotFoundError:
+            data = b''
+        with open(path, 'wb') as f:
+            f.write(scores.encode(GAMES['dkong'], score, data))
+        scores.sync(self.dir, holder, 0, GAMES, self.hi)
+
+    def change(self, **body):
+        settings.write(settings.score_change(dict(body, game='dkong')), self.dir)
+
+    def row(self, place=1):
+        return scores.rows(self.dir, self.profiles, GAMES, place)[0]
+
+    def test_the_name_shows_in_place_of_guest(self):
+        self.change(holder='guest', name=' Sam ')
+        row = self.row()
+        self.assertEqual((row['holder'], row['holder_name'], row['guest_name']), ('guest', 'Sam', 'Sam'))
+        self.assertIn('Sam', scores.table_pages([row])[0][0])
+
+    def test_the_name_stays_with_its_score_down_a_place(self):
+        self.change(holder='guest', name='Sam')
+        self.set_score(900, 'theo')
+        self.assertEqual(self.row()['holder_name'], 'Theo')
+        self.assertEqual(self.row(2)['holder_name'], 'Sam')
+
+    def test_a_new_guest_score_has_no_name_yet(self):
+        self.change(holder='guest', name='Sam')
+        self.set_score(900)
+        self.assertEqual(self.row()['holder_name'], 'Guest')
+        self.assertNotIn('guest_name', self.row())
+
+    def test_an_empty_name_or_another_holder_drops_it(self):
+        for body in ({'holder': 'guest', 'name': ''}, {'holder': 'guest'}, {'holder': 'theo'}):
+            self.change(holder='guest', name='Sam')
+            self.change(**body)
+            self.assertNotIn('guest_name', self.row(), body)
+
+    def test_only_a_guest_score_takes_a_name_of_up_to_eight_characters(self):
+        for body in ({'holder': 'theo', 'name': 'Sam'}, {'holder': None, 'name': 'Sam'},
+                     {'holder': 'guest', 'name': 'Bartholomew'}, {'holder': 'guest', 'name': 7}):
+            with self.assertRaises(settings.SettingsError, msg=body):
+                self.change(**body)
+        self.assertEqual(self.row()['holder_name'], 'Guest')
+
+
 class HookScoresTest(unittest.TestCase):
     """The runcommand hooks on the Pi read the hiscore saves and credit them."""
 

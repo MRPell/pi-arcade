@@ -36,6 +36,7 @@ class FreeSessionTest(SimPhoneBase):
 
     def run_for(self, minutes):
         self.clock.advance(minutes * 60)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         return self.sim.view
@@ -46,12 +47,15 @@ class FreeSessionTest(SimPhoneBase):
         self.assertEqual(self.sim.view, 'timeup')
         self.tap('1')
         self.clock.advance(2)
+        self.sim.kept_playing()
         self.tap('1')
         self.clock.advance(20)
+        self.sim.kept_playing()
 
     def to_menu(self):
         self.tap('1')
         self.clock.advance(20)
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.assertEqual(self.sim.view, 'menu')
@@ -126,6 +130,7 @@ class FreeSessionTest(SimPhoneBase):
     def test_guest_plays_free_while_a_player_is_used_up_but_not_after(self):
         self.use_up_theo()
         self.clock.advance(200)                            # idle: back to sign-in
+        self.sim.kept_playing()
         with self.httpd.lock:
             self.sim.tick()
         self.free(self.signed_in_phone(), 30)

@@ -105,6 +105,7 @@
   table.scores td { padding: 8px 10px 8px 0; border-top: 1px solid var(--line); }
   table.scores td.num { font-variant-numeric: tabular-nums; font-weight: 600; }
   #score-note:not(:empty) { margin-top: 10px; }
+  table.scores input.guest-name { width: 9.5em; margin-left: 8px; }
   table.usage tr.who td { font-weight: 600; border-top: 2px solid var(--line); padding-top: 12px; }
   table.usage tr.game td:first-child { padding-left: 1.4em; }
   table.usage tr.total td { font-weight: 700; border-top: 2px solid var(--muted); }
@@ -155,6 +156,7 @@
     <h2>High scores</h2>
     <p class="muted small">Each game&rsquo;s top score on the cabinet and the profile it is credited to. A new
       top score goes to whoever was signed in when it was set; one set while enforcement was off has no profile.
+      A score held by Guest also takes the visitor&rsquo;s name.
       Change who holds it here; it saves to the cabinet at once, and the cabinet&rsquo;s idle high-score screen
       shows the change on its next turn.</p>
     <div class="card" id="scores-card">
@@ -463,24 +465,29 @@
       var place = r.place || 1;
       var name = r.title + ['', ' (2nd)', ' (3rd)'][place - 1];
       var what = ['high score', 'second score', 'third score'][place - 1];
+      function hold(change) {
+        busy = true; scoreNote = null; render();
+        api('POST', 'api/scores', Object.assign({ game: r.game, place: place }, change)).then(function (s) {
+          took(s, true);
+          var now = scores.find(function (x) { return x.game === r.game && (x.place || 1) === place; });
+          scoreNote = { kind: 'ok', text: r.title + ': the ' + what + ' is now held by '
+            + ((now && now.holder_name) || 'no profile') + '.' };
+        }, function (e) { scoreNote = { kind: 'err', text: friendly(e.message) }; })
+          .then(function () { busy = false; render(); });
+      }
       var sel = el('select', { 'aria-label': 'Who holds the ' + r.title + ' ' + what, disabled: busy,
-        onchange: function (ev) {
-          var holder = ev.target.value || null;
-          busy = true; scoreNote = null; render();
-          api('POST', 'api/scores', { game: r.game, holder: holder, place: place }).then(function (s) {
-            took(s, true);
-            var now = scores.find(function (x) { return x.game === r.game && (x.place || 1) === place; });
-            scoreNote = { kind: 'ok', text: r.title + ': the ' + what + ' is now held by '
-              + ((now && now.holder_name) || 'no profile') + '.' };
-          }, function (e) { scoreNote = { kind: 'err', text: friendly(e.message) }; })
-            .then(function () { busy = false; render(); });
-        } }, [el('option', { value: '', text: 'No profile', selected: !r.holder })]
+        onchange: function (ev) { hold({ holder: ev.target.value || null }); } },
+        [el('option', { value: '', text: 'No profile', selected: !r.holder })]
         .concat(owners.map(function (p) {
           return el('option', { value: p.id, text: p.name, selected: p.id === r.holder });
         })));
+      var guest = owners.some(function (p) { return p.id === r.holder && p.role === 'guest'; });
+      var named = guest && el('input', { value: r.guest_name || '', placeholder: 'Guest’s name', maxlength: '8',
+        class: 'guest-name', 'aria-label': 'Name of the guest holding the ' + r.title + ' ' + what, disabled: busy,
+        onchange: function (ev) { hold({ holder: r.holder, name: ev.target.value }); } });
       body.append(el('tr', { 'data-game': r.game, 'data-place': place }, [el('td', { text: name }),
         el('td', { class: 'num', text: r.score.toLocaleString('en-US') +
-          (r.continues ? ' (+' + r.continues + ' coins)' : '') }), el('td', {}, [sel])]));
+          (r.continues ? ' (+' + r.continues + ' coins)' : '') }), el('td', {}, [sel, named])]));
     });
     var n = $('score-note');
     n.replaceChildren();

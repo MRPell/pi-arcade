@@ -11,8 +11,9 @@ checks for turning it on at the real cabinet (M-5, see Launch below), quick
 switch and who is playing (M-7), the screen saver with scores and guide (M-8),
 the usage view in the admin (M-9), idle sign-out (M-10), saves per
 profile (M-11), the fixes for the switch flash, the bar in games and the
-lost save state (M-12, below), and the parents' phone page: extra time, take
-time away, pause and resume (M-13, M-15), with free sessions.
+lost save state (M-12, below), the parents' phone page: extra time, take
+time away, pause and resume (M-13, M-15), with free sessions, quitting a game
+left idle, and names for guests' high scores.
 
 ## The flag
 
@@ -82,6 +83,11 @@ What the cabinet does:
   play is next allowed, for 10 seconds or until a button is pressed.
 - **During a game** time is counted, and the game is stopped when the time left
   runs out or the play hours end, whichever is first; the screen says "Time is up".
+- **A game left idle**, with no button pressed or joystick moved for
+  **5 minutes**, is quit and its player signed out; "Who is playing?" comes up.
+  The time since the last press is not counted. This applies to every profile,
+  the owner included, and in free sessions. The game is quit as when time runs
+  out, so progress not saved in the game is lost.
 - Time counts from game start to game end, over every game and sign-in in the
   period. It is kept in `/home/pi/.pi-arcade/usage.json` and survives a reboot or
   power cut (losing at most 15 seconds).
@@ -203,8 +209,8 @@ Start menu or the screen saver) with no game running and no button pressed for
 **3 minutes** is signed out, and the sign-in screen ("Who is playing?") comes up
 over EmulationStation, as for switch player; after the next player signs in,
 the menu is back where it was. Any button pressed or let go inside the 3
-minutes starts the count again. A running game is never signed out, however
-long nothing is pressed, and the count starts again when it ends. The welcome
+minutes starts the count again. This count does not run during a game (a game
+left idle has its own, above), and it starts again when one ends. The welcome
 screen ("Press any button to play") left alone for 3 minutes goes back to
 sign-in the same way. With the flag off nothing signs out. On the cabinet it
 is `arcade_profiles.hud` again (`arcade_profiles.idle` holds the 3 minutes).
@@ -350,6 +356,10 @@ included. Pac-Man and Space Invaders save only one score, so they are on the
 first screen only. A Space Cadet Pinball score is recorded at game over, once
 **X** (Button 2) confirms the name box; quitting before that loses it.
 
+A score held by Guest can carry the visitor's own name (up to 8 characters),
+typed beside it in the admin; the high-score screen shows it instead of
+"Guest". The name stays with that score as it moves down the places.
+
 Before each game the
 cabinet reads the scores; after it, a new score is credited to the profile that
 just played, and one it pushed down a place keeps its holder. Second and third
@@ -418,7 +428,8 @@ The admin page shows what the cabinet has and changes it:
   the reason, and the cabinet keeps what it had.
 - **High scores**: each game's top score and who holds it. Pick a different
   profile (or No profile) and it saves to the cabinet at once; the high-score
-  screen shows it on its next turn. **Reload from cabinet** picks up scores set
+  screen shows it on its next turn. For Guest, type the visitor's name in the
+  box beside it. **Reload from cabinet** picks up scores set
   since the page was opened.
 - **Usage** (only while enforcement is on): how many times each profile played
   each game and for how long, per profile with its total, then every game
@@ -538,7 +549,9 @@ page. Any button returns.
 
 Idle sign-out: sign in, then press **+1 min** three times in the side panel
 (those clicks are not cabinet input); the sign-in screen comes up. A button in
-between starts the 3 minutes again; in a game nothing signs out.
+between starts the 3 minutes again. In a game it takes five: the game is quit,
+the player signed out and that time not counted. So to see time run out in a
+game, press a button between advances of less than 5 minutes.
 
 The stand-in games score points (Button 1: 100, Button 2: 1,000) for Pac-Man,
 Galaga, Donkey Kong and Space Invaders, up to the most each game's save holds

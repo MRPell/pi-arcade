@@ -33,6 +33,7 @@ class UsageInAdminTest(AdminTest):
         self.tap('1')
         self.assertEqual(self.sim.view, 'game', self.text())
         self.clock.advance(minutes * 60)
+        self.sim.kept_playing()
         self.sim.feed('coin', True)
         self.sim.feed('start', True)
         self.sim.feed('start', False)
@@ -82,6 +83,7 @@ class UsageInAdminTest(AdminTest):
         self.sim.cursor = GALAGA
         self.tap('1')
         self.clock.advance(4 * 60)
+        self.sim.kept_playing()
         self.sim.state()                               # the heartbeat records the time so far
         theo = self.by_id(self.usage())['theo']
         self.assertEqual((theo['plays'], theo['seconds']), (1, 240))
@@ -113,6 +115,7 @@ class UsageFlagOffTest(AdminTest):
         self.tap('1')
         self.assertEqual(self.sim.view, 'game')
         self.clock.advance(600)
+        self.sim.kept_playing()
         self.sim.feed('coin', True)
         self.sim.feed('start', True)
         status, state = self.call('/api/cabinet')

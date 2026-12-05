@@ -139,8 +139,10 @@ class ProfilesFromComputerTest(AdminTest):
         self.assertIn('Time left: 1 h 30 min', self.sign_in('theo'))   # no restart
         self.assertEqual(self.play()['view'], 'game')
         self.clock.advance(61 * 60)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'game')             # past the old hour
         self.clock.advance(29 * 60)
+        self.sim.kept_playing()
         state = self.sim.state()
         self.assertEqual(state['view'], 'timeup')
         self.assertIn("Theo's 90 min for today are used up", self.text(state))
@@ -168,17 +170,21 @@ class ProfilesFromComputerTest(AdminTest):
         self.sign_in('theo')
         self.play()
         self.clock.advance(50 * 60)
+        self.sim.kept_playing()
         self.sim.state()
         self.set_minutes('theo', 90)
         self.clock.advance(20 * 60)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'game')
         self.clock.advance(20 * 60)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'timeup')
 
     def test_lowering_the_limit_stops_a_running_game_and_keeps_the_time_played(self):
         self.sign_in('theo')
         self.play()
         self.clock.advance(40 * 60)
+        self.sim.kept_playing()
         self.sim.state()
         self.set_minutes('theo', 30)
         state = self.sim.state()
@@ -286,6 +292,7 @@ class ProfilesFromComputerTest(AdminTest):
         self.assertIn('play until 8:00 pm', self.sign_in('theo'))   # hours 3-8 pm
         # Hours over at 8:00 pm, inside the welcome screen's 3 idle minutes.
         self.clock.advance(150)
+        self.sim.kept_playing()
         text = self.text()
         self.assertEqual(self.sim.view, 'welcome')
         self.assertNotIn('Time left', text)
@@ -302,6 +309,7 @@ class ProfilesFromComputerTest(AdminTest):
         self.sign_in('john')
         self.play()
         self.clock.advance(5 * 60)
+        self.sim.kept_playing()
         self.sim.state()
         self.remove('john')
         state = self.sim.state()
@@ -333,6 +341,7 @@ class FlagFromComputerTest(AdminTest):
         self.tap('1')
         self.assertEqual(self.sim.view, 'game')
         self.clock.advance(10 * 60)
+        self.sim.kept_playing()
         self.exit_game()
         theo = next(u for u in self.sim.state()['usage'] if u['id'] == 'theo')
         self.assertEqual(theo['used'], 10 * 60)

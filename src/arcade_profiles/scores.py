@@ -6,7 +6,8 @@ files, and a console game saves its records in its own save (a PlayStation
 memory card, a Game Boy Advance cartridge save).
 config/hiscores.json says where in those saves each game's scores are. The
 cabinet notes who holds each of the top three in STATE_DIR/scores.json, the
-second and third under "lower":
+second and third under "lower". A score the Guest profile holds can carry the
+guest's own "name", which the owner gives:
 
     {"games": {"galaga": {"score": 12340, "holder": "theo", "set_at": 1764270000,
                           "lower": [{"score": 9000, "holder": null, "set_at": 1764270000}]}}}
@@ -34,6 +35,7 @@ from .session import state_dir
 REPO_DIR = os.environ.get(
     'PI_ARCADE_DIR', os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 PLACES = 3
+GUEST_NAME_LENGTH = 8                 # the holder column of the high-score screen
 PLACE_TITLES = ('High scores', '2nd highest scores', '3rd highest scores')
 FILE = 'scores.json'
 LOCK = 'scores.lock'
@@ -303,7 +305,7 @@ def sync(directory, holder, wall, games=None, hiscores=None):
                 was = next((p for p in old if p['score'] == score), None)
                 if was is not None:
                     old.remove(was)
-                    places.append(_place(score, was['holder'], was['set_at']))
+                    places.append(dict(was))
                 else:
                     by = holder if i == 0 or read_lower else None
                     places.append(_place(score, by, int(wall)))
@@ -314,12 +316,30 @@ def sync(directory, holder, wall, games=None, hiscores=None):
     return changed
 
 
+def _holder(value, roles):
+    """(profile id or None, the guest's name or None) from an owner's change."""
+    name = None
+    if isinstance(value, dict):
+        value, name = value.get('holder'), value.get('name')
+    if value is not None and value not in roles:
+        raise ScoreError('%r is not a profile' % (value,))
+    if name is not None:
+        if not isinstance(name, str) or len(name.strip()) > GUEST_NAME_LENGTH \
+                or not (name.strip() or ' ').isprintable():
+            raise ScoreError("a guest's name is up to %d characters" % GUEST_NAME_LENGTH)
+        name = name.strip() or None
+        if name and roles.get(value) != 'guest':
+            raise ScoreError('only a score the Guest holds takes a name')
+    return value, name
+
+
 def assign(directory, changes, profiles):
-    """The owner's changes {rom, or "rom#2" for its second place: profile id
-    or None}, all or nothing."""
+    """The owner's changes {rom, or "rom#2" for its second place: profile id,
+    None, or {"holder": the guest's id, "name": the guest's name}}, all or
+    nothing."""
     if not isinstance(changes, dict) or not changes:
         raise ScoreError('a score change is {"<game>": "<profile id>" or null}')
-    ids = {p.id for p in profiles}
+    roles = {p.id: p.role for p in profiles}
     with locked(directory) as board:
         targets = []
         for key, holder in changes.items():
@@ -328,16 +348,18 @@ def assign(directory, changes, profiles):
             n = 1 if not mark else int(place) if place.isdigit() else 0
             if not 1 <= n <= len(held):
                 raise ScoreError('there is no high score for %s on the cabinet' % key)
-            if holder is not None and holder not in ids:
-                raise ScoreError('%r is not a profile' % (holder,))
-            targets.append((held[n - 1], holder))
-        for entry, holder in targets:
+            targets.append((held[n - 1],) + _holder(holder, roles))
+        for entry, holder, name in targets:
             entry['holder'] = holder
+            entry.pop('name', None)
+            if name:
+                entry['name'] = name
 
 
 def rows(directory, profiles, games=None, place=1):
     """Every game with a score above 0 in that place, by title, with its
-    holder's name (None: no profile holds it)."""
+    holder's name (None: no profile holds it); a guest given a name is shown by
+    it, and the row says so in "guest_name"."""
     games = load_games() if games is None else games
     names = {p.id: p.name for p in profiles}
     out = []
@@ -346,9 +368,12 @@ def rows(directory, profiles, games=None, place=1):
         if rom not in games or len(held) < place or not held[place - 1].get('score'):
             continue
         score, holder = held[place - 1]['score'], held[place - 1].get('holder')
+        guest_name = held[place - 1].get('name') if holder in names else None
         row = {'game': rom, 'title': games[rom].title, 'score': score,
                'holder': holder if holder in names else None,
-               'holder_name': names.get(holder)}
+               'holder_name': guest_name or names.get(holder)}
+        if guest_name:
+            row['guest_name'] = guest_name
         if games[rom].continues:
             # These games count the continues used in the score's last digit.
             row['continues'] = score % 10

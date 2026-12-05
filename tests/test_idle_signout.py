@@ -3,7 +3,8 @@
 A signed-in profile left on the EmulationStation menu with no button pressed
 for 3 minutes is signed out and the sign-in screen shows; a button pressed
 inside the 3 minutes restarts the count, and a running game is never signed
-out. With arcade-profiles.enforce off nothing signs out.
+out by that count (a game left idle has its own, test_game_idle). With
+arcade-profiles.enforce off nothing signs out.
 
 Also AC-20 as M-7 shipped it: the bar on the menu says why play is refused
 before anything is pressed.
@@ -137,13 +138,13 @@ class SimIdleTest(SimTestBase):
         self.assertEqual(self.session(), 'theo')
         self.assertEqual(self.wait(10)['view'], 'signin')
 
-    def test_ac20_a_running_game_is_never_signed_out(self):
+    def test_ac20_the_menu_count_does_not_run_in_a_game(self):
         self.boot()
         self.sign_in('theo')
         self.wait(100)
         self.tap('1')
         self.assertEqual(self.sim.view, 'game')
-        state = self.wait(20 * 60)                  # no button pressed in the game
+        state = self.wait(299)                      # past the menu's 3 minutes
         self.assertEqual(state['view'], 'game')
         self.assertEqual(self.session(), 'theo')
         self.sim.feed('coin', True)
@@ -200,6 +201,7 @@ class SimRefusedBarTest(SimTestBase):
         self.sign_in(pid)
         self.tap('1')
         self.clock.advance(3600)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'timeup')
         self.clock.advance(2)
         self.tap('1')

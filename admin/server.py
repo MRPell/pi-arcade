@@ -20,7 +20,7 @@ GET  /api/cabinet    {"target", "enforce", "profiles", "from_admin", "scores"} a
 POST /api/profiles   {"profiles": {...}}: checked here, then written to the cabinet
 POST /api/enforce    {"enforce": true|false}
 POST /api/scores     {"game": "<rom>", "holder": "<profile id>" or null}: who holds that high score;
-                     "place": 2 or 3 for the second or third
+                     "place": 2 or 3 for the second or third; "name" names the guest holding it
 POST /api/phone      {"parents": [{"id": "owner"|"wife", "name", "pin": "1234" or null}]}: the two
                      parents who can change a profile's time today from a phone (M-13, M-15),
                      each with their own PIN (null keeps the PIN set)
