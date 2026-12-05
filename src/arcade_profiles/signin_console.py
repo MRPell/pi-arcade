@@ -49,9 +49,9 @@ def run(pad, decoder, draw, watch, directory, switching=False):
             clear_session(directory)     # removed by the owner, or Coin held to switch
         screen = signin.screen()
         if scores.signin_idle(screen):
-            score_rows = scores.rows(directory, watch.profiles, games)
-            if attract.tick(now, bool(score_rows)):
-                screen = attract.screen(now, score_rows)
+            boards = scores.boards(directory, watch.profiles, games)
+            if attract.tick(now, bool(boards)):
+                screen = attract.screen(now, boards)
         else:
             attract.tick(now, False)
         if screen != shown:

@@ -9,23 +9,24 @@ the file is there. Any button ends EmulationStation's screen saver and this
 one with it. With arcade-profiles.enforce off none of this runs: the screen
 saver dims the screen as before.
 
-The rotation: the table of every high score at once, naming who holds each
-(TABLE_SECONDS), then the next page of the cabinet guide (GUIDE_SECONDS), and
+The rotation: the table of every high score at once, naming who holds each,
+then those of every second and third place (TABLE_SECONDS each), then the next
+page of the cabinet guide (GUIDE_SECONDS), and
 round again, so the scores come back often and the whole guide shows over time
 (Q-6).
 """
 
-from .scores import table_lines, table_pages
+from .scores import board_pages, board_screen
 
 MARKER = 'screensaver'
-TABLE_SECONDS = 30.0
+TABLE_SECONDS = 15.0
 GUIDE_SECONDS = 10.0
 FOOTER = 'Press any button to return to the menu'
 
 
-def _scores(score_rows, index):
-    return {'view': 'saver', 'kind': 'scores', 'title': 'High scores',
-            'lines': table_lines(score_rows, index, FOOTER)}
+def _scores(score_boards, index):
+    title, lines = board_screen(score_boards, index, FOOTER)
+    return {'view': 'saver', 'kind': 'scores', 'title': title, 'lines': lines}
 
 
 def _guide(page, index, count):
@@ -40,16 +41,16 @@ def _guide(page, index, count):
     }
 
 
-def screen(elapsed, score_rows, guide_pages):
+def screen(elapsed, score_boards, guide_pages):
     """What the screen saver shows elapsed seconds after it started."""
-    scores_len = len(table_pages(score_rows)) * TABLE_SECONDS
+    scores_len = len(board_pages(score_boards)) * TABLE_SECONDS
     cycle = scores_len + (GUIDE_SECONDS if guide_pages else 0)
     if not cycle:
         return {'view': 'saver', 'kind': 'empty', 'title': 'Pi Arcade',
                 'lines': ['No high scores yet', '', FOOTER]}
     rounds, into = divmod(max(0.0, elapsed), cycle)
     if into < scores_len:
-        return _scores(score_rows, int(into // TABLE_SECONDS))
+        return _scores(score_boards, int(into // TABLE_SECONDS))
     index = int(rounds) % len(guide_pages)
     return _guide(guide_pages[index], index, len(guide_pages))
 

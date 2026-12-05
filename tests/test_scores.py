@@ -67,8 +67,8 @@ class HiscoreFileTest(unittest.TestCase):
         data = bytes(range(200))
         out = scores.encode(dkong, 12300, data)
         self.assertEqual(len(out), 200)
-        self.assertEqual(out[:170], data[:170])
-        self.assertEqual(out[173:], data[173:])
+        written = {i for start in (29, 63, 97, 131, 165, 170) for i in range(start, start + 3)}
+        self.assertEqual([i for i in range(200) if out[i] != data[i] and i not in written], [])
 
 
 FIXTURES = os.path.join(REPO, 'tests', 'fixtures', 'mame2003-hi')
@@ -100,6 +100,28 @@ class CabinetSavesTest(unittest.TestCase):
             'thps2-hangar': 40864, 'thps2-school2': 60000, 'thps2-marseille': 80000,
             'thps2-nyc': 100000, 'thps2-venice': 120000, 'thps2-skatestreet': 140000,
             'thps2-philadelphia': 160000, 'thps2-bullring': 180000})
+
+    def test_second_and_third_places_come_from_each_games_own_table(self):
+        hi = os.path.join(SAVES, 'mame2003', 'hi')
+        ports = os.path.join(SAVES, 'ports')
+        places = {rom: scores.read_places(game, ports if os.path.isabs(game.file) else hi)
+                  for rom, game in GAMES.items()}
+        self.assertEqual(places, {
+            'pacman': [11710], 'invaders': [1110],           # these save one score only
+            'galaga': [27590, 25720, 20000], 'dkong': [11400, 7650, 6100],
+            '1942': [43210, 40000, 35000], 'centiped': [16543, 15432, 14320],
+            'digdug': [10790, 10000, 10000], 'frogger': [8350, 5080, 4660],
+            'mario': [12000, 9000, 8000], 'joust': [23310, 22917, 22552],
+            'qbert': [4200, 4100, 3000], 'sf2': [339304, 50000, 45000],
+            'mslug': [217099, 139297, 107400], 'mslug2': [462479, 199701, 107400],
+            'mslugx': [487935, 241932, 216149], 'mslug3': [180649, 109187, 107400],
+            'lbreakout2': [300000, 200000, 150000], 'spacecadet': [],
+            'thps2-hangar': [40864, 40000, 35000], 'thps2-school2': [60000, 55000, 50000],
+            'thps2-marseille': [80000, 75000, 70000], 'thps2-nyc': [100000, 95000, 90000],
+            'thps2-venice': [120000, 115000, 110000],
+            'thps2-skatestreet': [140000, 135000, 130000],
+            'thps2-philadelphia': [160000, 155000, 150000],
+            'thps2-bullring': [180000, 175000, 170000]})
 
     def test_the_best_of_every_profiles_memory_card_counts(self):
         tmp = tempfile.mkdtemp()
@@ -178,6 +200,47 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((board['pacman']['score'], board['pacman']['holder_name']), (2500, 'Theo'))
         self.assertEqual(board['galaga']['holder'], 'theo')
 
+    def places(self, rom, place):
+        found = {r['game']: r for r in scores.rows(self.dir, PROFILES, GAMES, place)}
+        return (found[rom]['score'], found[rom]['holder']) if rom in found else None
+
+    def add(self, rom, score):
+        """The game entering score in the table it already saved."""
+        game = GAMES[rom]
+        path = os.path.join(self.hi, game.file)
+        data = b''
+        if os.path.exists(path):
+            with open(path, 'rb') as f:
+                data = f.read()
+        with open(path, 'wb') as f:
+            f.write(scores.encode(game, score, data))
+
+    def test_a_beaten_score_moves_down_a_place_with_its_holder(self):
+        self.add('galaga', 1000)
+        self.sync(None)
+        for holder, score in (('theo', 2000), ('john', 3000), ('matt', 2500)):
+            self.add('galaga', score)
+            self.sync(holder)
+        self.assertEqual([self.places('galaga', n) for n in (1, 2, 3)],
+                         [(3000, 'john'), (2500, 'matt'), (2000, 'theo')])
+
+    def test_places_first_read_from_a_board_that_had_only_the_top_hold_no_profile(self):
+        self.add('galaga', 1000)
+        self.add('galaga', 2000)
+        with open(os.path.join(self.dir, scores.FILE), 'w') as f:
+            json.dump({'games': {'galaga': {'score': 2000, 'holder': 'john', 'set_at': 5}}}, f)
+        self.sync('theo')
+        self.assertEqual([self.places('galaga', n) for n in (1, 2)], [(2000, 'john'), (1000, None)])
+
+    def test_owner_assigns_a_lower_place(self):
+        self.add('galaga', 1000)
+        self.add('galaga', 2000)
+        self.sync(None)
+        scores.assign(self.dir, {'galaga#2': 'theo'}, PROFILES)
+        self.assertEqual([self.places('galaga', n) for n in (1, 2)], [(2000, None), (1000, 'theo')])
+        with self.assertRaises(scores.ScoreError):
+            scores.assign(self.dir, {'galaga#3': 'theo'}, PROFILES)      # no third score
+
     def test_owner_reassigns_all_or_nothing(self):
         self.save('pacman', 1000)
         self.save('galaga', 2000)
@@ -229,11 +292,22 @@ class AttractTest(unittest.TestCase):
     ROWS = [{'game': 'galaga', 'title': 'Galaga', 'score': 3000, 'holder': 'john', 'holder_name': 'John'},
             {'game': 'pacman', 'title': 'Pac-Man', 'score': 1200, 'holder': None, 'holder_name': None}]
 
+    BOARDS = [('High scores', ROWS), ('2nd highest scores', ROWS[:1])]
+
+    def test_second_places_follow_on_their_own_screen(self):
+        a = scores.Attract(0.0)
+        a.tick(30.0, True)
+        self.assertEqual(a.screen(30.0, self.BOARDS)['title'], 'High scores')
+        second = a.screen(40.0, self.BOARDS)
+        self.assertEqual(second['title'], '2nd highest scores')
+        self.assertRegex(second['lines'][0], r'^Galaga +3,000')
+        self.assertEqual(a.screen(50.0, self.BOARDS)['title'], 'High scores')
+
     def test_idle_then_shows_every_score_then_any_input_wakes(self):
         a = scores.Attract(0.0)
         self.assertFalse(a.tick(29.9, True))
         self.assertTrue(a.tick(30.0, True))
-        lines = a.screen(30.0, self.ROWS)['lines']
+        lines = a.screen(30.0, self.BOARDS[:1])['lines']
         self.assertRegex(lines[0], r'^Galaga +3,000 +John')
         self.assertRegex(lines[1], r'^Pac-Man +1,200 +-')
         self.assertEqual(lines[-1], 'Press any button to sign in')

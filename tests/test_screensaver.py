@@ -104,26 +104,26 @@ class RotationTest(unittest.TestCase):
              for i in range(3)]
 
     def at(self, seconds, rows=SCORE_ROWS, pages=GUIDE):
-        return screensaver.screen(seconds, rows, pages)
+        return screensaver.screen(seconds, [('High scores', rows)] if rows else [], pages)
 
     def test_every_high_score_at_once_then_the_next_guide_page(self):
         first = self.at(0)
         self.assertEqual((first['title'], first['kind']), ('High scores', 'scores'))
         self.assertRegex(first['lines'][0], r'^Galaga +2,000 +John')
         self.assertRegex(first['lines'][1], r'^Pac-Man +300 +Theo')
-        self.assertEqual(self.at(29.9)['kind'], 'scores')
-        g = self.at(30)
+        self.assertEqual(self.at(14.9)['kind'], 'scores')
+        g = self.at(15)
         self.assertEqual(g['kind'], 'guide')
         self.assertEqual(g['title'], 'Cabinet guide: How to play')
         self.assertEqual(g['lines'][0], 'Page 0')
-        self.assertEqual(self.at(39.9)['lines'][0], 'Page 0')
-        self.assertEqual(self.at(40)['kind'], 'scores')           # scores again
-        self.assertEqual(self.at(70)['lines'][0], 'Page 1')       # then the next page
-        self.assertEqual(self.at(110)['lines'][0], 'Page 2')
-        self.assertEqual(self.at(150)['lines'][0], 'Page 0')
+        self.assertEqual(self.at(24.9)['lines'][0], 'Page 0')
+        self.assertEqual(self.at(25)['kind'], 'scores')           # scores again
+        self.assertEqual(self.at(40)['lines'][0], 'Page 1')       # then the next page
+        self.assertEqual(self.at(65)['lines'][0], 'Page 2')
+        self.assertEqual(self.at(90)['lines'][0], 'Page 0')
 
     def test_every_screen_says_how_to_leave(self):
-        for t in (0, 30):
+        for t in (0, 15):
             self.assertEqual(self.at(t)['lines'][-1], FOOTER)
 
     def test_no_high_scores_yet_shows_the_guide(self):
@@ -231,13 +231,16 @@ class SimScreenSaverTest(unittest.TestCase):
         self.score(1, 1)                   # Pac-Man 1,000 by Theo
         self.switch_to('john')
         self.score(0, 3)                   # Galaga 3,000 by John
+        self.score(0, 1)                   # and 1,000, his second
         self.home()
         self.tap('coin')                   # "launch screensaver" on the home page
         state = self.sim.state()
         self.assertEqual(state['view'], 'saver')
         self.assertRegex(state['screen']['lines'][0], r'^Galaga +3,000 +John')
         self.assertRegex(state['screen']['lines'][1], r'^Pac-Man +1,000 +Theo')
-        self.clock.advance(30)
+        self.clock.advance(15)
+        self.assertEqual(self.sim.state()['screen']['title'], '2nd highest scores')
+        self.clock.advance(15)
         state = self.sim.state()
         self.assertEqual(state['screen']['kind'], 'guide')
         self.assertEqual(state['screen']['title'], 'Cabinet guide: What should I play?')

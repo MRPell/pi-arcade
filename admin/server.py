@@ -19,7 +19,8 @@ GET  /api/cabinet    {"target", "enforce", "profiles", "from_admin", "scores"} a
                      [[input, label], ...], each combo input as the admin names it
 POST /api/profiles   {"profiles": {...}}: checked here, then written to the cabinet
 POST /api/enforce    {"enforce": true|false}
-POST /api/scores     {"game": "<rom>", "holder": "<profile id>" or null}: who holds that high score
+POST /api/scores     {"game": "<rom>", "holder": "<profile id>" or null}: who holds that high score;
+                     "place": 2 or 3 for the second or third
 POST /api/phone      {"parents": [{"id": "owner"|"wife", "name", "pin": "1234" or null}]}: the two
                      parents who can change a profile's time today from a phone (M-13, M-15),
                      each with their own PIN (null keeps the PIN set)
@@ -38,7 +39,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from arcade_profiles.phone import PhoneError, check_parents  # noqa: E402
 from arcade_profiles.profiles import COMBO_INPUT_LABELS, COMBO_INPUTS, ProfileError  # noqa: E402
-from arcade_profiles.settings import check_profiles  # noqa: E402
+from arcade_profiles.settings import SettingsError, check_profiles, score_change  # noqa: E402
 
 PAGE = os.path.join(os.path.dirname(__file__), 'index.html')
 TIMEOUT_SECONDS = 20
@@ -163,12 +164,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({'error': 'enforce must be true or false'}, 400)
             self._cabinet(lambda: cabinet.write({'enforce': enforce}))
         elif self.path == '/api/scores':
-            body = body or {}
-            game, holder = body.get('game'), body.get('holder')
-            if not isinstance(game, str) or not (holder is None or isinstance(holder, str)):
-                return self._json({'error': 'a score change is {"game": "<game>", '
-                                            '"holder": "<profile id>" or null}'}, 400)
-            self._cabinet(lambda: cabinet.write({'scores': {game: holder}}))
+            try:
+                change = score_change(body)
+            except SettingsError as e:
+                return self._json({'error': str(e)}, 400)
+            self._cabinet(lambda: cabinet.write(change))
         elif self.path == '/api/phone':
             try:
                 check_parents(body)

@@ -305,12 +305,13 @@ Not yet checked: LBreakout2's save file name, read from the game binary
 With the flag on, a sign-in screen left alone for 30 seconds (nothing entered)
 turns into the high-score screen: every score at once, a line each with the
 game, its top score and the profile that holds it (`-` for none), in two
-columns once there are more than 24. Any button brings sign-in back; that press is not part of a combo. With no high
+columns once there are more than 24. The second highest scores follow on a
+screen of their own, then the third, 10 seconds each. Any button brings sign-in back; that press is not part of a combo. With no high
 scores yet, sign-in stays up. With the flag off there is no sign-in screen and
 so no high-score screen: the cabinet behaves as before.
 
 Where the scores come from: the games keep their own, and
-`config/hiscores.json` says where the top score is in each save. All the
+`config/hiscores.json` says where the scores are in each save. All the
 positions are checked against copies of the cabinet's saves
 (`tests/fixtures/cabinet-saves`).
 
@@ -339,9 +340,15 @@ keep times rather than scores, and are not listed.
 Joust and Q*bert are decoded from the structure of their saved tables and have
 not yet been compared with the game's own high-score screen.
 
+Second and third places come from the game's own table, factory records
+included. Pac-Man and Space Invaders save only one score, so they are on the
+first screen only. A Space Cadet Pinball score is recorded at game over, once
+**X** (Button 2) confirms the name box; quitting before that loses it.
+
 Before each game the
-cabinet reads the top scores; after it, a top score that changed is credited to
-the profile that just played. A top score that changed while the flag was off
+cabinet reads the scores; after it, a new score is credited to the profile that
+just played, and one it pushed down a place keeps its holder. Second and third
+places already on the cabinet when first read hold no profile. A top score that changed while the flag was off
 (including every score already on the cabinet at launch) is noted with no
 profile at the first game start, for the owner to give to someone in the admin.
 Who holds what is kept in `/home/pi/.pi-arcade/scores.json`.
@@ -358,7 +365,7 @@ comes on by itself when EmulationStation has been idle for its screen saver
 time (5 minutes on the cabinet).
 
 - It rotates: the table of every high score, naming the profile that holds
-  each, for 30 seconds; then one page of the cabinet guide for 10 seconds; then
+  each, then the second and third highest, 15 seconds each; then one page of the cabinet guide for 10 seconds; then
   the scores again and the next guide page. With no
   high scores yet it shows only the guide.
 - The guide pages are read from `docs/cabinet-guide/guide.html`, the same file

@@ -460,14 +460,17 @@
     body.parentNode.hidden = !scores.length;
     var owners = saved ? saved.profiles : [];
     scores.forEach(function (r) {
-      var sel = el('select', { 'aria-label': 'Who holds the ' + r.title + ' high score', disabled: busy,
+      var place = r.place || 1;
+      var name = r.title + ['', ' (2nd)', ' (3rd)'][place - 1];
+      var what = ['high score', 'second score', 'third score'][place - 1];
+      var sel = el('select', { 'aria-label': 'Who holds the ' + r.title + ' ' + what, disabled: busy,
         onchange: function (ev) {
           var holder = ev.target.value || null;
           busy = true; scoreNote = null; render();
-          api('POST', 'api/scores', { game: r.game, holder: holder }).then(function (s) {
+          api('POST', 'api/scores', { game: r.game, holder: holder, place: place }).then(function (s) {
             took(s, true);
-            var now = scores.find(function (x) { return x.game === r.game; });
-            scoreNote = { kind: 'ok', text: r.title + ': the high score is now held by '
+            var now = scores.find(function (x) { return x.game === r.game && (x.place || 1) === place; });
+            scoreNote = { kind: 'ok', text: r.title + ': the ' + what + ' is now held by '
               + ((now && now.holder_name) || 'no profile') + '.' };
           }, function (e) { scoreNote = { kind: 'err', text: friendly(e.message) }; })
             .then(function () { busy = false; render(); });
@@ -475,7 +478,7 @@
         .concat(owners.map(function (p) {
           return el('option', { value: p.id, text: p.name, selected: p.id === r.holder });
         })));
-      body.append(el('tr', { 'data-game': r.game }, [el('td', { text: r.title }),
+      body.append(el('tr', { 'data-game': r.game, 'data-place': place }, [el('td', { text: name }),
         el('td', { class: 'num', text: r.score.toLocaleString('en-US') +
           (r.continues ? ' (+' + r.continues + ' coins)' : '') }), el('td', {}, [sel])]));
     });
