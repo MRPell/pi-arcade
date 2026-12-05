@@ -2,7 +2,8 @@
 
 The games keep their own high scores: the MAME core saves each game's table in
 its hi or nvram folder when the game exits, the PC ports write their own score
-files, and a PlayStation game saves its records on its memory card.
+files, and a console game saves its records in its own save (a PlayStation
+memory card, a Game Boy Advance cartridge save).
 config/hiscores.json says where in those saves each game's scores are. The
 cabinet notes who holds each of the top three in STATE_DIR/scores.json, the
 second and third under "lower":
@@ -50,7 +51,7 @@ TILE_BLANK = 0x24
 CARD_BLOCK = 8192                     # a PlayStation memory card is 16 of these
 CARD_FRAME = 128                      # block 0 is a directory of these
 
-Game = namedtuple('Game', 'rom title file offset length encoding scale entries stride best save continues')
+Game = namedtuple('Game', 'rom title file offset length encoding scale entries stride best save continues per_profile')
 
 
 class ScoreError(ValueError):
@@ -76,7 +77,7 @@ def load_games(path=None):
         games[rom] = Game(rom, g['title'], g['file'], int(g.get('offset', 0)), length, g['encoding'],
                           int(g.get('scale', 1)), int(g.get('entries', 1)),
                           int(g.get('stride', length)), g.get('best'), g.get('save'),
-                          bool(g.get('continues')))
+                          bool(g.get('continues')), g.get('per_profile'))
     return games
 
 
@@ -186,7 +187,7 @@ def save_paths(game, directory=None):
     named relative to a core's hi folder: in directory, or else in each of
     hi_dirs(). A save outside MAME has a full path; given a directory (tests,
     the simulator) it is looked for there by name. Each profile has its own
-    memory card (arcade_profiles.saves), so a card game has one per profile."""
+    console saves (arcade_profiles.saves), so such a game has one per profile."""
     if not os.path.isabs(game.file):
         paths = [os.path.join(d, game.file) for d in ([directory] if directory else hi_dirs())]
     else:
@@ -194,9 +195,9 @@ def save_paths(game, directory=None):
         dirs = [directory] if directory else env.split(os.pathsep) if env else []
         name = os.path.basename(game.file)
         paths = [os.path.join(d, name) for d in dirs] or [game.file]
-        if game.encoding == 'psx-card':
+        if game.per_profile:
             for root in dirs or [state_dir()]:
-                paths += glob.glob(os.path.join(glob.escape(root), 'saves', '*', 'psx',
+                paths += glob.glob(os.path.join(glob.escape(root), 'saves', '*', game.per_profile,
                                                 glob.escape(name)))
     return [p for p in paths if os.path.isfile(p)]
 
@@ -216,14 +217,14 @@ def _read(game, path):
 
 
 def read_places(game, directory=None):
-    """The game's best scores, up to PLACES: for a memory card game the best
-    across every profile's card, otherwise what the save written last says."""
-    if game.encoding != 'psx-card':
+    """The game's best scores, up to PLACES: for a game each profile saves for
+    itself the best across all of them, otherwise what the save written last says."""
+    if not game.per_profile:
         path = save_path(game, directory)
         found = [] if path is None else _read(game, path)
     else:
-        # Every card starts with the game's own records, so a score on several
-        # cards counts once (as often as the card holding it most).
+        # A memory card starts with the game's own records, so a score on
+        # several saves counts once (as often as the save holding it most).
         cards = Counter()
         for path in save_paths(game, directory):
             cards |= Counter(_read(game, path))

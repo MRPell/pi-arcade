@@ -52,3 +52,4 @@ GBA is the most demanding system on the Pi 3B. mGBA is the most accurate core bu
 | Wario Land 4 | Platformer | A jump, B attack |
 | Mario Kart: Super Circuit | Racing | A accelerate, B brake, R hop/drift, L item |
 | Astro Boy: Omega Factor | Action | Fast beat 'em up/shooter from Treasure |
+| Apotris | Puzzle | Homebrew block stacker. Blitz scores are on the [high-score screen](arcade-profiles.md#high-scores) |

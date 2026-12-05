@@ -99,7 +99,8 @@ class CabinetSavesTest(unittest.TestCase):
             'spacecadet': None,                         # no ball has scored yet
             'thps2-hangar': 40864, 'thps2-school2': 60000, 'thps2-marseille': 80000,
             'thps2-nyc': 100000, 'thps2-venice': 120000, 'thps2-skatestreet': 140000,
-            'thps2-philadelphia': 160000, 'thps2-bullring': 180000})
+            'thps2-philadelphia': 160000, 'thps2-bullring': 180000,
+            'apotris': 536})
 
     def test_second_and_third_places_come_from_each_games_own_table(self):
         hi = os.path.join(SAVES, 'mame2003', 'hi')
@@ -121,7 +122,8 @@ class CabinetSavesTest(unittest.TestCase):
             'thps2-venice': [120000, 115000, 110000],
             'thps2-skatestreet': [140000, 135000, 130000],
             'thps2-philadelphia': [160000, 155000, 150000],
-            'thps2-bullring': [180000, 175000, 170000]})
+            'thps2-bullring': [180000, 175000, 170000],
+            'apotris': [536, 182]})                      # played on the Pi's lr-mgba
 
     def test_the_best_of_every_profiles_memory_card_counts(self):
         tmp = tempfile.mkdtemp()
@@ -132,6 +134,28 @@ class CabinetSavesTest(unittest.TestCase):
         self.assertEqual(scores.read_top(game, ports), 40864)          # the owner's card
         os.remove(os.path.join(ports, os.path.basename(game.file)))
         self.assertEqual(scores.read_top(game, ports), 40000)          # John's
+
+    def test_a_gba_profiles_own_save_counts_beside_the_owners(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        game = GAMES['apotris']
+        theirs = os.path.join(tmp, 'saves', 'john', 'gba')
+        os.makedirs(theirs)
+        shutil.copy(os.path.join(SAVES, 'ports', 'Apotris.srm'), theirs)
+        self.assertEqual(scores.read_places(game, tmp), [536, 182])     # the owner has none yet
+        with open(os.path.join(tmp, 'Apotris.srm'), 'wb') as f:
+            f.write(bytes(game.offset) + (900).to_bytes(4, 'little') + bytes(80))
+        self.assertEqual(scores.read_places(game, tmp), [900, 536, 182])
+
+    def test_an_apotris_save_with_no_blitz_game_shows_no_row(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        hi = os.path.join(tmp, 'hi')
+        os.makedirs(hi)
+        with open(os.path.join(hi, 'Apotris.srm'), 'wb') as f:
+            f.write(bytes(32768))
+        scores.sync(tmp, None, 0, {'apotris': GAMES['apotris']}, hi)
+        self.assertEqual(scores.rows(tmp, PROFILES, GAMES), [])
 
     def test_space_cadet_pinballs_best_score(self):
         ini = b'[Pinball][Settings]\n0.Name=A\n0.Score=1250000\n1.Score=-999\n'

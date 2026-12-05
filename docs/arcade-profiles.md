@@ -322,6 +322,7 @@ positions are checked against copies of the cabinet's saves
 | LBreakout2 | `/var/games/lbreakout2.hscr` |
 | Space Cadet Pinball | `~/.local/share/SpaceCadetPinball/imgui_pb.ini` |
 | Tony Hawk's Pro Skater 2, the top score of each of the 8 career levels | every profile's memory card; the best of them counts |
+| Apotris, Blitz mode only | every profile's `Apotris.srm` (the owner's in `roms/gba/`); the best of them counts |
 
 The MAME folders are under `/home/pi/RetroPie/roms/mame-libretro/`; a game
 switched to lr-mame2003-plus in the runcommand menu saves under
@@ -334,8 +335,12 @@ impossible or visible. Street Fighter II and the Metal Slugs count the
 continues used in the score's last digit, and the table shows it ("+4 coins";
 9 means 9 or more). Teenage Mutant Ninja Turtles and Marvel vs. Capcom leave
 no such mark and are not listed. Tecmo Bowl keeps rankings rather than a
-score. Console games other than Tony Hawk keep no score once powered off, or
-keep times rather than scores, and are not listed.
+score. Console games other than Tony Hawk and Apotris keep no score once
+powered off, or keep times rather than scores, and are not listed.
+
+Apotris keeps a table for each of its modes; only Blitz, the two-minute score
+attack, is shown. A score is saved once the name is confirmed with Start;
+quitting before that loses it.
 
 Joust and Q*bert are decoded from the structure of their saved tables and have
 not yet been compared with the game's own high-score screen.
