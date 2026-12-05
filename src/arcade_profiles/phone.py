@@ -377,11 +377,10 @@ class PhoneApp:
         elif action == 'enforce':
             change = {'enforce': request.get('enforce')}
         elif action == 'scores':
-            game, holder = request.get('game'), request.get('holder')
-            if not isinstance(game, str) or not (holder is None or isinstance(holder, str)):
-                return self._json({'error': 'a score change is {"game": "<game>", '
-                                            '"holder": "<profile id>" or null}'}, 400)
-            change = {'scores': {game: holder}}
+            try:
+                change = settings.score_change(request)
+            except settings.SettingsError as e:
+                return self._json({'error': str(e)}, 400)
         elif action == 'phone':
             change = {'phone': {'parents': request.get('parents')}}
         else:

@@ -15,7 +15,7 @@ The flag and the profiles are read from the cabinet's settings in state_dir
 every screen, as on the cabinet.
 
 The stand-in games score points (Button 1: 100, Button 2: 1,000) and, like
-the cabinet's MAME core, save a new top score to their hiscore file in state_dir/hi
+the cabinet's MAME core, save their score table to a hiscore file in state_dir/hi
 when they exit; the real high-score code (arcade_profiles.scores) reads it
 from there. An idle sign-in screen rotates through the high scores.
 
@@ -282,6 +282,9 @@ class CabinetSim:
     def _score_rows(self):
         return scores.rows(self.state_dir, self.profiles, self.games)
 
+    def _score_boards(self):
+        return scores.boards(self.state_dir, self.profiles, self.games)
+
     def _sync_scores(self, holder):
         scores.sync(self.state_dir, holder, self.clock.wall(), self.games, self.hi_dir)
 
@@ -381,7 +384,7 @@ class CabinetSim:
         return sorted(out, key=lambda f: f['path'])
 
     def _save_hiscore(self):
-        """The game exiting: like the cabinet's MAME core, it saves a new top score."""
+        """The game exiting: like the cabinet's MAME core, it saves a score that makes its table."""
         game = self.games.get(self.game_rom)
         if game is None or not self.game_score:
             return
@@ -391,7 +394,7 @@ class CabinetSim:
                 data = f.read()
         except OSError:
             data = b''
-        if self.game_score > (scores.decode(game, data) or 0):
+        if scores.table(game, scores.encode(game, self.game_score, data)) != scores.table(game, data):
             os.makedirs(self.hi_dir, exist_ok=True)
             with open(path, 'wb') as f:
                 f.write(scores.encode(game, self.game_score, data))
@@ -478,12 +481,12 @@ class CabinetSim:
         if self.view in ('signin', 'welcome'):
             state['screen'] = self.signin.screen()
         elif self.view == 'scores':
-            state['screen'] = self.attract.screen(self.clock.mono(), self._score_rows())
+            state['screen'] = self.attract.screen(self.clock.mono(), self._score_boards())
         elif self.view in ('refused', 'timeup'):
             state['screen'] = {k: self.notice[k] for k in ('view', 'title', 'lines')}
         elif self.view == 'saver':
             state['screen'] = screensaver.screen(self.clock.mono() - self.saver_since,
-                                                 self._score_rows(), self.guide_pages)
+                                                 self._score_boards(), self.guide_pages)
         elif self.view == 'menu':
             state['menu'] = {'games': [title for title, _ in GAMES], 'cursor': self.cursor}
         elif self.view in ('home', 'dim'):

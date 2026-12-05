@@ -9,27 +9,24 @@ the file is there. Any button ends EmulationStation's screen saver and this
 one with it. With arcade-profiles.enforce off none of this runs: the screen
 saver dims the screen as before.
 
-The rotation: every high score (SCORE_SECONDS each, naming who holds it), then
-the next page of the cabinet guide (GUIDE_SECONDS), and round again, so the
-scores come back often and the whole guide shows over time (Q-6).
+The rotation: the table of every high score at once, naming who holds each,
+then those of every second and third place (TABLE_SECONDS each), then the next
+page of the cabinet guide (GUIDE_SECONDS), and
+round again, so the scores come back often and the whole guide shows over time
+(Q-6).
 """
 
-from .scores import score_text
+from .scores import board_pages, board_screen
 
 MARKER = 'screensaver'
-SCORE_SECONDS = 5.0
+TABLE_SECONDS = 15.0
 GUIDE_SECONDS = 10.0
 FOOTER = 'Press any button to return to the menu'
 
 
-def _score(row, index, count):
-    return {
-        'view': 'saver', 'kind': 'score', 'title': 'High scores',
-        'lines': [row['title'], score_text(row['score']),
-                  'Held by %s' % (row['holder_name'] or 'no profile'), '',
-                  '%d of %d' % (index + 1, count), FOOTER],
-        'card': dict(row),
-    }
+def _scores(score_boards, index):
+    title, lines = board_screen(score_boards, index, FOOTER)
+    return {'view': 'saver', 'kind': 'scores', 'title': title, 'lines': lines}
 
 
 def _guide(page, index, count):
@@ -44,17 +41,16 @@ def _guide(page, index, count):
     }
 
 
-def screen(elapsed, score_rows, guide_pages):
+def screen(elapsed, score_boards, guide_pages):
     """What the screen saver shows elapsed seconds after it started."""
-    scores_len = len(score_rows) * SCORE_SECONDS
+    scores_len = len(board_pages(score_boards)) * TABLE_SECONDS
     cycle = scores_len + (GUIDE_SECONDS if guide_pages else 0)
     if not cycle:
         return {'view': 'saver', 'kind': 'empty', 'title': 'Pi Arcade',
                 'lines': ['No high scores yet', '', FOOTER]}
     rounds, into = divmod(max(0.0, elapsed), cycle)
     if into < scores_len:
-        index = int(into // SCORE_SECONDS)
-        return _score(score_rows[index], index, len(score_rows))
+        return _scores(score_boards, int(into // TABLE_SECONDS))
     index = int(rounds) % len(guide_pages)
     return _guide(guide_pages[index], index, len(guide_pages))
 

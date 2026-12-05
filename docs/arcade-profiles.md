@@ -303,23 +303,57 @@ Not yet checked: LBreakout2's save file name, read from the game binary
 ## High scores
 
 With the flag on, a sign-in screen left alone for 30 seconds (nothing entered)
-turns into the high-score screen: one game at a time, every 5 seconds, its top
-score and the profile that holds it ("Held by Theo", or "Held by no profile").
-Any button brings sign-in back; that press is not part of a combo. With no high
+turns into the high-score screen: every score at once, a line each with the
+game, its top score and the profile that holds it (`-` for none), in two
+columns once there are more than 24. The second highest scores follow on a
+screen of their own, then the third, 10 seconds each. Any button brings sign-in back; that press is not part of a combo. With no high
 scores yet, sign-in stays up. With the flag off there is no sign-in screen and
 so no high-score screen: the cabinet behaves as before.
 
-Where the scores come from: the games keep their own. The cabinet's MAME core
-(lr-mame2003, RetroPie's default for `mame-libretro`) saves each game's
-high-score table to `/home/pi/RetroPie/roms/mame-libretro/mame2003/hi/<game>.hi`
-when the game exits; a game switched to lr-mame2003-plus in the runcommand menu
-saves to `.../mame2003-plus/hi/` instead, and the cabinet reads whichever save
-was written last. `config/hiscores.json` says where the top score is in that
-file for Pac-Man, Galaga, Donkey Kong and Space Invaders; the positions were
-checked against the cabinet's own saves (copies in `tests/fixtures/mame2003-hi`).
-Other games show no high score until they are added there. Before each game the
-cabinet reads the top scores; after it, a top score that changed is credited to
-the profile that just played. A top score that changed while the flag was off
+Where the scores come from: the games keep their own, and
+`config/hiscores.json` says where the scores are in each save. All the
+positions are checked against copies of the cabinet's saves
+(`tests/fixtures/cabinet-saves`).
+
+| Games | Saved in |
+|-------|----------|
+| Pac-Man, Galaga, Donkey Kong, Space Invaders, 1942, Dig Dug, Frogger, Mario Bros., Street Fighter II | `mame2003/hi/<game>.hi` |
+| Centipede, Joust, Q*bert, Metal Slug, 2, X and 3 | `mame2003/nvram/<game>.nv` |
+| LBreakout2 | `/var/games/lbreakout2.hscr` |
+| Space Cadet Pinball | `~/.local/share/SpaceCadetPinball/imgui_pb.ini` |
+| Tony Hawk's Pro Skater 2, the top score of each of the 8 career levels | every profile's memory card; the best of them counts |
+| Apotris, Blitz mode only | every profile's `Apotris.srm` (the owner's in `roms/gba/`); the best of them counts |
+
+The MAME folders are under `/home/pi/RetroPie/roms/mame-libretro/`; a game
+switched to lr-mame2003-plus in the runcommand menu saves under
+`mame2003-plus/` instead, and the cabinet reads whichever save was written
+last. A save is written when the game exits. Tony Hawk's records reach the
+memory card only when the game saves there (its save or autosave).
+
+A coin buys a longer game, so a score is only listed where that is either
+impossible or visible. Street Fighter II and the Metal Slugs count the
+continues used in the score's last digit, and the table shows it ("+4 coins";
+9 means 9 or more). Teenage Mutant Ninja Turtles and Marvel vs. Capcom leave
+no such mark and are not listed. Tecmo Bowl keeps rankings rather than a
+score. Console games other than Tony Hawk and Apotris keep no score once
+powered off, or keep times rather than scores, and are not listed.
+
+Apotris keeps a table for each of its modes; only Blitz, the two-minute score
+attack, is shown. A score is saved once the name is confirmed with Start;
+quitting before that loses it.
+
+Joust and Q*bert are decoded from the structure of their saved tables and have
+not yet been compared with the game's own high-score screen.
+
+Second and third places come from the game's own table, factory records
+included. Pac-Man and Space Invaders save only one score, so they are on the
+first screen only. A Space Cadet Pinball score is recorded at game over, once
+**X** (Button 2) confirms the name box; quitting before that loses it.
+
+Before each game the
+cabinet reads the scores; after it, a new score is credited to the profile that
+just played, and one it pushed down a place keeps its holder. Second and third
+places already on the cabinet when first read hold no profile. A top score that changed while the flag was off
 (including every score already on the cabinet at launch) is noted with no
 profile at the first game start, for the owner to give to someone in the admin.
 Who holds what is kept in `/home/pi/.pi-arcade/scores.json`.
@@ -335,9 +369,9 @@ page (the system carousel) with **Coin** ("launch screensaver"); it also
 comes on by itself when EmulationStation has been idle for its screen saver
 time (5 minutes on the cabinet).
 
-- It rotates: every high score, 5 seconds each, naming the profile that holds
-  it ("Held by Theo", or "Held by no profile"); then one page of the cabinet
-  guide for 10 seconds; then the scores again and the next guide page. With no
+- It rotates: the table of every high score, naming the profile that holds
+  each, then the second and third highest, 15 seconds each; then one page of the cabinet guide for 10 seconds; then
+  the scores again and the next guide page. With no
   high scores yet it shows only the guide.
 - The guide pages are read from `docs/cabinet-guide/guide.html`, the same file
   the printed guide comes from, one page per card: each "What should I play?"
@@ -451,7 +485,7 @@ the flag is off; step 4 is the switch.
      cabinet's clock hours, so a cabinet on another time zone opens and closes
      play at the wrong time. The fix it prints is
      `sudo timedatectl set-timezone <yours>`, run on the cabinet (`make ssh`).
-   - **high scores**: the MAME saves it found and their top scores.
+   - **high scores**: each game's save and its top score, or that it has none yet.
    - **phone page**: the `pi-arcade-phone` service is running, and whether
      both parents' PINs are set (set them in the admin, Parents' phones).
    - **profiles / flag**: what the cabinet will use, and whether the flag is on.
@@ -498,8 +532,8 @@ follows a change at once. With `make sim-flag-off` the page is a 404.
 `make admin-sim` shows and changes the two PINs under Parents' phones.
 
 Screen saver: Button 2 on the game list goes back to the home page, and Coin
-there launches the screen saver. Flag on (`make sim`) it rotates the high
-scores and the guide pages; flag off (`make sim-flag-off`) it dims the home
+there launches the screen saver. Flag on (`make sim`) it alternates the high-score
+table and the guide pages; flag off (`make sim-flag-off`) it dims the home
 page. Any button returns.
 
 Idle sign-out: sign in, then press **+1 min** three times in the side panel

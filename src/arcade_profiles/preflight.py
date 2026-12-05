@@ -95,12 +95,16 @@ def _high_scores(hi_dirs):
         return FAIL, 'no MAME hiscore folder (%s): play a MAME game once' % ', '.join(hi_dirs)
     parts = []
     for game in sorted(scores.load_games().values(), key=lambda g: g.title):
-        found = [p for p in (scores.save_path(game, d) for d in hi_dirs) if p]
+        # A save outside MAME has its own full path, not a place in the hi folders.
+        dirs = [None] if os.path.isabs(game.file) else hi_dirs
+        found = [p for p in (scores.save_path(game, d) for d in dirs) if p]
         if not found:
             parts.append('%s no save yet' % game.title)
             continue
-        top = scores.read_top(game, os.path.dirname(max(found, key=os.path.getmtime)))
-        parts.append('%s %s' % (game.title, 'unreadable' if top is None else scores.score_text(top)))
+        last = max(found, key=os.path.getmtime)
+        top = scores.read_top(game, None if os.path.isabs(game.file) else
+                              next(d for d in dirs if scores.save_path(game, d) == last))
+        parts.append('%s %s' % (game.title, 'no score' if top is None else scores.score_text(top)))
     return OK, '; '.join(parts)
 
 

@@ -207,8 +207,8 @@ def main():
                 bar_at = 0.0
             else:
                 if saver.update(saver_started(directory), now):
-                    rows = scores.rows(directory, watch.current(), games)
-                    screen.saver(screensaver.screen(saver.elapsed(now), rows, guide_pages))
+                    boards = scores.boards(directory, watch.current(), games)
+                    screen.saver(screensaver.screen(saver.elapsed(now), boards, guide_pages))
                 elif now - bar_at >= BAR_SECONDS or (screen.shown or ('',))[0] == 'saver':
                     screen.bar(bar_text(watch, directory))
                     bar_at = now

@@ -9,14 +9,15 @@ never undoes the owner's changes. Nothing at the cabinet writes them.
 
     python3 -m arcade_profiles.settings show
         Print {"enforce": bool, "profiles": {...}, "from_admin": bool,
-        "scores": [{"game", "title", "score", "holder", "holder_name"}]} as JSON,
+        "scores": [{"game", "title", "score", "holder", "holder_name"}], with
+        "place": 2 or 3 on second and third places} as JSON,
         and while enforce is on "usage": how much each profile played each
         game (arcade_profiles.usage.report), and "phone": the two parents
         who can change a profile's time today from a phone, each
         {"id", "label", "name", "pin_set"} (arcade_profiles.phone).
     python3 -m arcade_profiles.settings write < CHANGE_JSON
         CHANGE_JSON is any of {"enforce": bool}, {"profiles": {...}} and
-        {"scores": {"<game>": "<profile id>" or null}} (who holds a high
+        {"scores": {"<game>" or "<game>#2": "<profile id>" or null}} (who holds a high
         score) and {"phone": {"parents": [{"id": "owner"|"wife", "name",
         "pin": "1234" or null to keep}]}} (the parents' phone PINs, kept
         hashed). It is checked first; a bad change writes nothing. Prints what
@@ -90,7 +91,7 @@ def show(directory=None, default=None):
     out = {'enforce': enforce_on(directory, default),
            'profiles': load_raw_profiles(directory),
            'from_admin': any(os.path.exists(os.path.join(directory, n)) for n in (CABINET, PROFILES)),
-           'scores': scores.rows(directory, profiles)}
+           'scores': scores.all_rows(directory, profiles)}
     if out['enforce']:
         from . import phone
         out['usage'] = usage.report(usage.read(directory), profiles)
@@ -104,6 +105,18 @@ def _write_json(path, data):
         json.dump(data, f, indent=2)
         f.write('\n')
     os.replace(tmp, path)
+
+
+def score_change(body):
+    """An admin's {"game", "holder", and "place" for a second or third score}
+    as a "scores" change."""
+    body = body if isinstance(body, dict) else {}
+    game, holder, place = body.get('game'), body.get('holder'), body.get('place', 1)
+    if (not isinstance(game, str) or not (holder is None or isinstance(holder, str))
+            or type(place) is not int):
+        raise SettingsError('a score change is {"game": "<game>", "holder": "<profile id>" or null, '
+                            'and "place": 2 or 3 for a lower score}')
+    return {'scores': {game if place == 1 else '%s#%d' % (game, place): holder}}
 
 
 def write(change, directory=None):
