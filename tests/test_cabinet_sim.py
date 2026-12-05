@@ -151,6 +151,7 @@ class LimitsInSimTest(unittest.TestCase):
         self.sim.tick()
         if self.sim.view in ('refused', 'timeup'):
             self.clock.advance(2)
+            self.sim.kept_playing()
             self.tap('1')
             self.assertEqual(self.sim.view, 'menu')
 
@@ -182,6 +183,7 @@ class LimitsInSimTest(unittest.TestCase):
         state = self.start_game()
         self.assertEqual(state['view'], 'game', state.get('screen'))
         self.clock.advance(minutes * 60)
+        self.sim.kept_playing()
         state = self.sim.state()
         if state['view'] == 'game':
             self.exit_game()
@@ -214,10 +216,12 @@ class LimitsInSimTest(unittest.TestCase):
         self.tap('1')                    # too soon: the screen stays
         self.assertEqual(self.sim.view, 'refused')
         self.clock.advance(2)
+        self.sim.kept_playing()
         self.tap('1')
         self.assertEqual(self.sim.view, 'menu')
         self.start_game()
         self.clock.advance(11)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'menu')
 
     def test_ac3_used_up_game_does_not_start_and_says_so(self):
@@ -232,8 +236,10 @@ class LimitsInSimTest(unittest.TestCase):
         self.sign_in('theo')
         state = self.start_game()
         self.clock.advance(59 * 60)
+        self.sim.kept_playing()
         self.assertEqual(self.sim.state()['view'], 'game')
         self.clock.advance(2 * 60)
+        self.sim.kept_playing()
         state = self.sim.state()
         self.assertEqual(state['view'], 'timeup')
         self.assertIsNone(self.sim.game)
@@ -269,6 +275,7 @@ class LimitsInSimTest(unittest.TestCase):
         self.assertEqual(state['view'], 'refused')
         self.assertIn('Guest play is paused', self.text(state))
         self.clock.advance(3600)
+        self.sim.kept_playing()
         self.assertEqual(self.start_game()['view'], 'refused')
 
     def test_time_is_counted_across_games_and_sign_ins(self):
@@ -286,6 +293,7 @@ class LimitsInSimTest(unittest.TestCase):
         self.sign_in('theo')
         self.start_game()
         self.clock.advance(40 * 60)
+        self.sim.kept_playing()
         self.sim.state()                  # a heartbeat
         sim = cabinet(self.state_dir, True, self.clock)
         theo = next(u for u in sim.state()['usage'] if u['id'] == 'theo')

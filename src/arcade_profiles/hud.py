@@ -13,8 +13,10 @@ While no game is running (no runcommand):
     grabbed while it is up, so nothing pressed there reaches EmulationStation.
   - a signed-in player who leaves the menu with no button pressed for 3
     minutes (arcade_profiles.idle) is signed out: the sign-in screen comes
-    up over EmulationStation, as for switch player. A game, however long,
-    never counts, and the count starts again when it ends.
+    up over EmulationStation, as for switch player. Time in a game never
+    counts, and the count starts again when it ends.
+  - with nobody signed in (a game left idle was quit and its player signed
+    out, arcade_profiles.gate_console) sign-in comes up the same way.
   - while EmulationStation's screen saver is on (STATE_DIR/screensaver, which
     scripts/es-screensaver-start.sh and -stop.sh make and remove), the high
     scores and the cabinet guide rotate full screen over it
@@ -221,7 +223,7 @@ def main():
                     saver.dismiss()
                     bar_at = 0.0
                     continue
-                if idle.due(now) and not pad.active_keys() and read_session(directory):
+                if not pad.active_keys() and (read_session(directory) is None or idle.due(now)):
                     switch_player(pad, decoder, screen, watch, directory, switching=False)
                     saver.dismiss()
                     idle.touch(time.monotonic())

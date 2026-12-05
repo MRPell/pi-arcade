@@ -7,23 +7,28 @@
         exit 1 (runcommand-onstart.sh then ends runcommand).
     python3 -m arcade_profiles.gate_console end
         After a game: stop counting, credit a new high score to the profile
-        that played; if the game was stopped because its time ran out, say so.
+        that played; if the game was stopped because its time ran out, say so,
+        and if because it was left idle, sign the player out.
     python3 -m arcade_profiles.gate_console guard START_MONO
         Started by `start`, detached: records the game's time as it goes and
-        stops the game (everything runcommand started) when its time is up.
+        stops the game (everything runcommand started) when its time is up, or
+        when no button has been pressed for 5 minutes (arcade_profiles.idle),
+        which then does not count.
 
 Only run while arcade-profiles.enforce is on (ARCADE_PROFILES_ENFORCED=1).
 """
 
 import os
+import select
 import signal
 import subprocess
 import sys
 import time
 
 from . import play, scores
-from .console import REPO_DIR, show_until_button
-from .session import read_session, state_dir
+from .console import REPO_DIR, open_pad, show_until_button
+from .idle import GAME_IDLE_SECONDS, Idle
+from .session import clear_session, read_session, state_dir
 from .settings import ProfilesWatch, load_profiles
 from .usage import boot_id, game_of, locked
 
@@ -104,24 +109,55 @@ def stop_game(runcommand_pid):
             time.sleep(0.2)
 
 
-def guard(start_mono):
+def _watch_pad(pad, decoder, idle, seconds):
+    """Wait seconds, noting each button pressed or let go. False if the pad
+    went away (the GPIO daemon restarting)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return True
+        try:
+            if select.select([pad], [], [], left)[0]:
+                for event in pad.read():
+                    if decoder.feed(event.type, event.code, event.value):
+                        idle.touch(time.monotonic())
+        except OSError:
+            return False
+
+
+def guard(start_mono, open_pad=open_pad, stop=None):
     directory = state_dir()
     watch = ProfilesWatch()
+    idle = Idle(start_mono, GAME_IDLE_SECONDS)
+    pad = decoder = None
     while True:
+        if pad is None:
+            pad, decoder = open_pad(wait=0)
         profiles = watch.current()
         with locked(directory) as ledger:
             o = ledger.open
             if not o or o['start_mono'] != start_mono:
                 return 0
             mono = time.monotonic()
+            if pad is None:
+                idle.touch(mono)      # with no pad to watch, nothing says the game is idle
             play.refresh_limit(profiles, ledger, time.time(), mono)
-            if ledger.heartbeat(mono):
+            if idle.due(mono):
+                ledger.stop_idle(idle.since)
+            elif ledger.heartbeat(mono):
                 ledger.mark_ended('time')
+            if o['ended']:
                 runcommand = o['runcommand']
                 break
             left = None if o['limit'] is None else o['limit'] - (time.monotonic() - start_mono)
-        time.sleep(HEARTBEAT_SECONDS if left is None else max(0.2, min(HEARTBEAT_SECONDS, left)))
-    stop_game(runcommand)
+        seconds = HEARTBEAT_SECONDS if left is None else max(0.2, min(HEARTBEAT_SECONDS, left))
+        if pad is None:
+            time.sleep(seconds)
+        elif not _watch_pad(pad, decoder, idle, seconds):
+            pad = None
+            time.sleep(1)
+    (stop or stop_game)(runcommand)
     return 0
 
 
@@ -145,6 +181,8 @@ def end():
         elif ended['ended'] == 'time':
             screen = play.removed_screen(read_session(state_dir()))
     scores.sync(state_dir(), profile.id if profile else None, time.time())
+    if ended['ended'] == 'idle':
+        clear_session(state_dir())      # the hud brings sign-in up over EmulationStation
     if screen:
         show_until_button(screen, play.DISMISS_SECONDS, DISMISS_GRACE)
     return 0

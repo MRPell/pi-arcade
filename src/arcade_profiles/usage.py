@@ -121,6 +121,14 @@ class Ledger:
         self.save()
         return o['limit'] is not None and mono - o['start_mono'] >= o['limit']
 
+    def stop_idle(self, last_input_mono):
+        """The running game was left idle: it counts only up to the last button."""
+        o = self.data['open']
+        played = max(0.0, last_input_mono - o['start_mono'])
+        o['limit'] = played if o['limit'] is None else min(played, o['limit'])
+        o['seconds'] = o['limit']
+        self.mark_ended('idle')
+
     def mark_ended(self, why):
         self.data['open']['ended'] = why
         self.save()

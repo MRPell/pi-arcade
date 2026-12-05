@@ -42,8 +42,9 @@ and state_dir/saves/<profile>/<system> for everyone else.
 A signed-in player who leaves EmulationStation (with no game running) or the
 welcome screen for 3 minutes with no button pressed is signed out and the
 sign-in screen shows, over EmulationStation as for switch player
-(arcade_profiles.idle). A game, however long, never counts. The clock panel's
-+1 min lets the 3 minutes pass at once.
+(arcade_profiles.idle). A game with no button for 5 minutes is quit and its
+player signed out, and the idle time is not counted. The clock panel's +1 min
+lets time pass without a button.
 """
 
 import datetime as dt
@@ -52,7 +53,7 @@ import time
 import uuid
 
 from arcade_profiles import guide, play, saves, scores, screensaver
-from arcade_profiles.idle import Idle
+from arcade_profiles.idle import GAME_IDLE_SECONDS, Idle
 from arcade_profiles.session import clear_session, read_session, write_session
 from arcade_profiles.settings import ProfilesWatch, enforce_on
 from arcade_profiles.signin import SignIn
@@ -187,6 +188,8 @@ class CabinetSim:
             self.held.discard(name)
         self.tick()
         self.idle.touch(self.clock.mono())
+        if self.view == 'game':
+            self.game_idle.touch(self.clock.mono())
         if self.view == 'scores':
             if pressed and self.attract.input(self.clock.mono()):
                 self.view = 'signin'         # woke from the high scores; the press does nothing else
@@ -204,6 +207,12 @@ class CabinetSim:
         handler = getattr(self, '_on_' + self.view)
         handler(name, pressed)
 
+    def kept_playing(self):
+        """For tests that let a long stretch of a game pass: its player went on
+        pressing buttons through it, so it is not idle."""
+        if self.view == 'game':
+            self.game_idle.touch(self.clock.mono())
+
     def tick(self):
         mono = self.clock.mono()
         if self.view not in IDLE_PAGES or self.held:
@@ -219,7 +228,10 @@ class CabinetSim:
                 self.view = 'scores' if self.attract.tick(mono, idle) else 'signin'
         elif self.view == 'game' and self.enforced:
             play.refresh_limit(self.profiles, self.ledger, self.clock.wall(), mono)
-            if self.ledger.heartbeat(mono):
+            if self.game_idle.due(mono):
+                self.ledger.stop_idle(self.game_idle.since)
+                self._end_game()
+            elif self.ledger.heartbeat(mono):
                 self.ledger.mark_ended('time')
                 self._end_game()
         elif self.view in ('refused', 'timeup') and mono >= self.notice['until']:
@@ -311,6 +323,7 @@ class CabinetSim:
         self.game_log = []
         self.game_score = 0
         self.game_saves = None
+        self.game_idle = Idle(self.clock.mono(), GAME_IDLE_SECONDS)
         if title in SAVING_GAMES:
             self._start_saving_game(title)
         self.view = 'game'
@@ -409,7 +422,9 @@ class CabinetSim:
         ended = self.ledger.finish(self.clock.mono())
         profile = ended and next((p for p in self.profiles if p.id == ended['profile']), None)
         self._sync_scores(profile.id if profile else None)
-        if ended and ended['ended'] == 'time' and profile is None:
+        if ended and ended['ended'] == 'idle':
+            self._start_signin(over_es=True)
+        elif ended and ended['ended'] == 'time' and profile is None:
             self._notice(play.removed_screen(read_session(self.state_dir)))
         elif profile is not None and ended['ended'] == 'time':
             self._notice(play.timeup_screen(self.profiles, profile, self.ledger,
